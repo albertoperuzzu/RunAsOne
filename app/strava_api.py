@@ -20,7 +20,6 @@ async def sync_activities(
 ):
     access_token = get_valid_strava_token(current_user, db)
     user_id = current_user.id
-    print(f"access token : {access_token}, user id : {user_id}")
     if not access_token:
         raise HTTPException(status_code=401, detail="User not connected to Strava")
 

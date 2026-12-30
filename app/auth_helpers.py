@@ -45,7 +45,6 @@ def get_current_user(
     db: Session = Depends(get_session)
 ) -> User:
     try:
-        print("Token ricevuto:", token)
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id: int = payload.get("user_id")
         if user_id is None:
@@ -56,6 +55,5 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    
-    print("Utente autenticato:", user.email)
+
     return user

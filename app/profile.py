@@ -55,7 +55,6 @@ def update_email(
     user = db.exec(select(User).where(User.id == current_user.id)).first()
     if not user:
         raise HTTPException(status_code=404, detail="Utente non trovato")
-    print("New email: {payload.email}") 
     user.email = payload.email
     db.add(user)
     db.commit()

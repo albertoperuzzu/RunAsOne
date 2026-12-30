@@ -27,7 +27,8 @@ import logging
 from fastapi import Header
 from app.config import IS_PRODUCTION, ON_VERCEL, ON_RENDER, FRONTEND_URL
 
-app = FastAPI(debug=True)
+# debug=True restituirebbe i traceback completi nelle risposte 500: solo in locale
+app = FastAPI(debug=not IS_PRODUCTION)
 create_db_and_tables()
 migrate_db()
 if not IS_PRODUCTION:
