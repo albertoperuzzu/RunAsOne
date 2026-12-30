@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import ActivityCard from "../components/ActivityCard";
 import Navbar from "../components/Navbar";
 import Button from "../components/Button";
@@ -119,6 +120,10 @@ export default function ActivitiesPage() {
           >
             {importing ? "Import dello storico in corso..." : "Importa tutto lo storico da Garmin"}
           </button>
+          <span className="text-indaco/40 text-sm mx-2">·</span>
+          <Link to="/garmin-connect" className="text-indaco/80 hover:text-indaco text-sm underline">
+            Collega / ricollega Garmin
+          </Link>
           {importStatus && <p className="text-indaco/70 text-sm mt-1">{importStatus}</p>}
         </div>
 

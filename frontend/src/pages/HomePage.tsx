@@ -13,7 +13,7 @@ function HomePage() {
   const [loadingInvites, setLoadingInvites] = useState(true);
   const navigate = useNavigate();
 
-  const { nickname } = useUser();
+  const { nickname, garmin_connected } = useUser();
   const { token, isAuthenticated } = useAuth();
 
   useEffect(() => {
@@ -36,15 +36,15 @@ function HomePage() {
           <img src={logo} alt="RunAsOne logo" className="w-28 h-28 mb-4 drop-shadow-lg" />
           <h1 className="text-white text-xl font-bold mb-6">Ciao {nickname}!</h1>
 
-          {/* Garmin integration hidden — pending API approval
-          <Button variant="garmin" onClick={() => navigate("/garmin-connect")}>
-            Connetti a Garmin
-          </Button>
-          <Button variant="primary" onClick={() => navigate("/activities")}>
-            Attività
-          </Button>
-          */}
           <div className="flex flex-col items-center space-y-3 w-full">
+            {!garmin_connected && (
+              <Button variant="garmin" onClick={() => navigate("/garmin-connect")}>
+                Connetti a Garmin
+              </Button>
+            )}
+            <Button variant="primary" onClick={() => navigate("/activities")}>
+              Attività
+            </Button>
             <Button variant="primary" onClick={() => navigate("/paths")}>
               Percorsi
             </Button>
