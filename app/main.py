@@ -24,10 +24,14 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 import logging
 
+from fastapi import Header
+from app.config import IS_PRODUCTION, ON_VERCEL, ON_RENDER, FRONTEND_URL
+
 app = FastAPI(debug=True)
 create_db_and_tables()
 migrate_db()
-os.makedirs("uploads", exist_ok=True)
+if not IS_PRODUCTION:
+    os.makedirs("uploads", exist_ok=True)
 
 
 def _check_concluded_events():
@@ -57,12 +61,24 @@ def _check_concluded_events():
             logging.info("[scheduler] Nessun evento concluso nelle ultime 24h.")
 
 
-_scheduler = BackgroundScheduler(timezone="Europe/Rome")
-_scheduler.add_job(_check_concluded_events, CronTrigger(hour=0, minute=0, timezone="Europe/Rome"))
-_scheduler.start()
-atexit.register(lambda: _scheduler.shutdown(wait=False))
+if ON_VERCEL:
+    # Serverless: niente processi in background. Il job gira via Vercel Cron
+    # (vercel.json -> /api/cron/concluded-events).
+    @app.get("/cron/concluded-events", include_in_schema=False)
+    def cron_concluded_events(authorization: str | None = Header(default=None)):
+        secret = os.getenv("CRON_SECRET")
+        if not secret or authorization != f"Bearer {secret}":
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        _check_concluded_events()
+        return {"ok": True}
+else:
+    _scheduler = BackgroundScheduler(timezone="Europe/Rome")
+    _scheduler.add_job(_check_concluded_events, CronTrigger(hour=0, minute=0, timezone="Europe/Rome"))
+    _scheduler.start()
+    atexit.register(lambda: _scheduler.shutdown(wait=False))
 
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+if not IS_PRODUCTION:  # in produzione i media stanno su Cloudinary
+    app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -75,6 +91,8 @@ origins = [
     "https://runasone.onrender.com",
     "https://runasone-backend.onrender.com"
 ]
+if FRONTEND_URL not in origins:
+    origins.append(FRONTEND_URL)
 
 app.add_middleware(
     CORSMiddleware,
@@ -129,7 +147,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=os.getenv("RENDER") == "true",
+        secure=IS_PRODUCTION,
         samesite="lax",
         max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
         path="/"
@@ -228,9 +246,9 @@ app.include_router(paths_router, prefix="/paths")
 app.include_router(notifications_router, prefix="/notifications")
 
 # ===========================
-# SERVE FRONTEND SOLO IN PRODUZIONE
+# SERVE FRONTEND SOLO SU RENDER (su Vercel lo serve la CDN)
 # ===========================
-if os.getenv("RENDER") == "true":
+if ON_RENDER:
 
     from fastapi.responses import FileResponse
     

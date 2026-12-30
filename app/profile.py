@@ -13,7 +13,8 @@ router = APIRouter()
 
 
 UPLOAD_DIR = "uploads/profiles"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+if not is_production():  # su Vercel il filesystem è in sola lettura
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 class NameUpdate(BaseModel):
     name: str

@@ -9,6 +9,7 @@ from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.models import User
 from app.utils import verify_token
+from app.config import FRONTEND_URL
 import time
 import requests
 
@@ -79,10 +80,7 @@ async def callback(
     user.strava_connected = True
     db.commit()
 
-    if os.getenv("RENDER") == "true":
-        return RedirectResponse(url="https://runasone.onrender.com/strava-redirect")
-
-    return RedirectResponse(url="http://localhost:5173/strava-redirect")
+    return RedirectResponse(url=f"{FRONTEND_URL}/strava-redirect")
 
 
 def get_valid_strava_token(user, session):

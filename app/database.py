@@ -1,17 +1,26 @@
 import os
 from sqlmodel import SQLModel, create_engine, Session
+from sqlalchemy.pool import NullPool
+from app.config import IS_PRODUCTION, ON_VERCEL
 
-if os.getenv("RENDER") == "true":
+if IS_PRODUCTION:
     DATABASE_URL = os.getenv("DATABASE_URL")
-    engine = create_engine(
-        DATABASE_URL,
-        echo=True,
-        pool_size=5,
-        max_overflow=2,
-        pool_timeout=30,
-        pool_recycle=1800,
-        connect_args={"sslmode": "require"}
-    )
+    if ON_VERCEL:
+        # Serverless: niente pool locale, ci pensa il pooler di Supabase (porta 6543).
+        engine = create_engine(
+            DATABASE_URL,
+            poolclass=NullPool,
+            connect_args={"sslmode": "require"}
+        )
+    else:
+        engine = create_engine(
+            DATABASE_URL,
+            pool_size=5,
+            max_overflow=2,
+            pool_timeout=30,
+            pool_recycle=1800,
+            connect_args={"sslmode": "require"}
+        )
 else:
     DATABASE_URL = "sqlite:///database.db"
     engine = create_engine(
@@ -22,8 +31,6 @@ else:
 
 
 def create_db_and_tables():
-    print("RENDER =", os.getenv("RENDER"))
-    print("DATABASE_URL =", DATABASE_URL)
     SQLModel.metadata.create_all(engine)
 
 
@@ -42,7 +49,9 @@ def migrate_db():
                 conn.execute(text(sql))
                 conn.commit()
             except Exception:
-                pass  # column already exists
+                # column already exists; su Postgres serve il rollback,
+                # altrimenti le migrazioni successive falliscono tutte
+                conn.rollback()
 
 
 def get_session():

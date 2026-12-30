@@ -1,10 +1,11 @@
 import os
 import cloudinary
 import cloudinary.uploader
+from app.config import IS_PRODUCTION
 
 
 def is_production() -> bool:
-    return os.getenv("RENDER") is not None
+    return IS_PRODUCTION
 
 
 def _configure():

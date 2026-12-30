@@ -10,6 +10,10 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // le navigazioni verso l'API (redirect OAuth, cron) non vanno servite dalla SPA
+        navigateFallbackDenylist: [/^\/api\//],
+      },
       manifest: {
         name: 'RunAsOne',
         short_name: 'RunAsOne',

@@ -23,7 +23,8 @@ from app.db_utils import (
 router = APIRouter()
 
 UPLOAD_DIR = "./uploads"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+if not is_production():  # su Vercel il filesystem è in sola lettura (media su Cloudinary)
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 @router.get("/getDBActivities")
 def get_activities(
