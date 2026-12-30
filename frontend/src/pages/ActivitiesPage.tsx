@@ -17,6 +17,8 @@ export default function ActivitiesPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
   const { token } = useAuth();
 
   const fetchActivities = async () => {
@@ -36,16 +38,53 @@ export default function ActivitiesPage() {
 
   const syncWithGarmin = async () => {
     setSyncing(true);
+    setError(null);
     try {
       const res = await fetch(`${API_BASE_URL}/garmin_api/syncActivities`, {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || "Errore durante la sincronizzazione con Garmin.");
+      }
       await fetchActivities();
-    } catch {
-      setError("Errore durante la sincronizzazione con Garmin.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore durante la sincronizzazione con Garmin.");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  // Import dello storico a blocchi (il backend elabora ~20 attività per richiesta)
+  const importHistory = async () => {
+    setImporting(true);
+    setError(null);
+    let start = 0;
+    let imported = 0;
+    try {
+      for (;;) {
+        const res = await fetch(`${API_BASE_URL}/garmin_api/importHistory?start=${start}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Errore durante l'import dello storico.");
+        imported += data.imported;
+        start = data.next_start;
+        const until = data.oldest_date ? ` (fino al ${String(data.oldest_date).slice(0, 10)})` : "";
+        setImportStatus(`Importate ${imported} attività${until}...`);
+        if (data.done) break;
+      }
+      setImportStatus(`Storico completato: ${imported} nuove attività importate.`);
+      await fetchActivities();
+    } catch (e) {
+      setImportStatus(null);
+      setError(
+        (e instanceof Error ? e.message : "Errore durante l'import dello storico.") +
+        (imported ? ` (${imported} attività importate prima dell'errore)` : "")
+      );
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -70,6 +109,17 @@ export default function ActivitiesPage() {
           >
             <RefreshCcw size={16} className={`text-white ${syncing ? "animate-spin" : ""}`} />
           </Button>
+        </div>
+
+        <div className="mb-6">
+          <button
+            onClick={importHistory}
+            disabled={importing || syncing}
+            className="text-indaco/80 hover:text-indaco text-sm underline disabled:opacity-50"
+          >
+            {importing ? "Import dello storico in corso..." : "Importa tutto lo storico da Garmin"}
+          </button>
+          {importStatus && <p className="text-indaco/70 text-sm mt-1">{importStatus}</p>}
         </div>
 
         {error && <p className="text-accent text-sm mb-4">{error}</p>}

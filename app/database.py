@@ -47,6 +47,7 @@ def migrate_db():
         "ALTER TABLE userpath ADD COLUMN elevation_gain REAL",
         "ALTER TABLE teamevent ADD COLUMN path_id INTEGER REFERENCES userpath(id)",
         "ALTER TABLE userpath ADD COLUMN gpx_url TEXT",
+        'ALTER TABLE "user" ADD COLUMN garmin_mfa_state TEXT',
     ]
     with engine.connect() as conn:
         for sql in migrations:

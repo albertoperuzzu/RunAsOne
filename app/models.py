@@ -53,6 +53,7 @@ class User(SQLModel, table=True):
     hashed_password: str
     garmin_connected: bool = Field(default=False)
     garmin_session_data: Optional[str] = Field(default=None, repr=False)
+    garmin_mfa_state: Optional[str] = Field(default=None, repr=False)  # login Garmin in attesa del codice MFA
     profile_img_url: Optional[str] = Field(nullable=False, default="/public/default_user_img.jpg")
     activities: List[Activity] = Relationship(back_populates="user")
     teams: List["Team"] = Relationship(back_populates="members", link_model=UserTeamLink)
