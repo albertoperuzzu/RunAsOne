@@ -4,7 +4,12 @@ from sqlalchemy.pool import NullPool
 from app.config import IS_PRODUCTION, ON_VERCEL
 
 if IS_PRODUCTION:
-    DATABASE_URL = os.getenv("DATABASE_URL")
+    DATABASE_URL = os.getenv("DATABASE_URL", "")
+    # SQLAlchemy 2.1 usa psycopg (v3) di default per postgresql://; noi installiamo psycopg2.
+    for prefix in ("postgresql://", "postgres://"):
+        if DATABASE_URL.startswith(prefix):
+            DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len(prefix):]
+            break
     if ON_VERCEL:
         # Serverless: niente pool locale, ci pensa il pooler di Supabase (porta 6543).
         engine = create_engine(
