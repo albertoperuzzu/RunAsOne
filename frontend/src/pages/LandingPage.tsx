@@ -1,10 +1,14 @@
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import Button from "../components/Button";
 import logo from "../assets/runasone.png";
 import Footer from "../components/Footer";
 
 function LandingPage() {
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
+  // Sessione ancora valida (cookie di refresh): niente login, si va diretti alla Home
+  if (isAuthenticated) return <Navigate to="/home" replace />;
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4">
       <div className="glass rounded-2xl p-10 flex flex-col items-center w-full max-w-xs">

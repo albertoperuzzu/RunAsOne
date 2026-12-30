@@ -132,7 +132,6 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
         raise HTTPException(status_code=401, detail="Credenziali errate")
 
     access_token = create_access_token({"user_id": user.id})
-    refresh_token = create_refresh_token({"user_id": user.id})
 
     response_body = {
         "access_token": access_token,
@@ -143,18 +142,24 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     }
 
     response = JSONResponse(content=response_body)
+    _set_refresh_cookie(response, user.id)
+    return response
 
+
+def _set_refresh_cookie(response: Response, user_id: int):
+    """Cookie di refresh persistente. Expires oltre a Max-Age: la PWA su iOS
+    (app salvata nella Home) è più affidabile con una scadenza esplicita."""
+    max_age = REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600
     response.set_cookie(
         key="refresh_token",
-        value=refresh_token,
+        value=create_refresh_token({"user_id": user_id}),
         httponly=True,
         secure=IS_PRODUCTION,
         samesite="lax",
-        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
+        max_age=max_age,
+        expires=max_age,
         path="/"
     )
-
-    return response
 
 
 @app.get("/me")
@@ -196,17 +201,21 @@ def me(
 
     # Se è entrato tramite refresh token, genera un nuovo access token
     new_access_token = None
-    if authorization is None: 
+    if authorization is None:
         new_access_token = create_access_token({"user_id": user_id})
 
-    return {
+    response = JSONResponse(content={
         "user_id": user.id,
         "email": user.email,
         "nickname": user.name,
         "profile_img_url": user.profile_img_url,
         "garmin_connected": bool(user.garmin_connected),
         "new_access_token": new_access_token
-    }
+    })
+    # Sessione "scorrevole": a ogni apertura dell'app il cookie riparte da 30 giorni
+    if refresh_token and authorization is None:
+        _set_refresh_cookie(response, user.id)
+    return response
 
 
 @app.post("/refresh")

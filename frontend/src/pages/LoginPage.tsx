@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import API_BASE_URL from "../config";
 
@@ -8,7 +8,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const { login } = useAuth();
+  const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   const handleLogin = async () => {
@@ -36,6 +36,8 @@ export default function LoginPage() {
       setErrorMessage("Errore di rete o del server.");
     }
   };
+
+  if (isAuthenticated) return <Navigate to="/home" replace />;
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
