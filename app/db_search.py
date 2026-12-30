@@ -404,8 +404,21 @@ def _event_to_dict(event: TeamEvent, session: Session) -> dict:
     }
 
 
+def _require_team_member(team_id: int, user: User, session: Session):
+    link = session.exec(
+        select(UserTeamLink).where(UserTeamLink.team_id == team_id, UserTeamLink.user_id == user.id)
+    ).first()
+    if not link:
+        raise HTTPException(status_code=403, detail="Non sei membro di questo team")
+
+
 @router.get("/teams/{team_id}/events")
-def list_team_events(team_id: int, session: Session = Depends(get_session)):
+def list_team_events(
+    team_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    _require_team_member(team_id, current_user, session)
     events = session.exec(
         select(TeamEvent).where(TeamEvent.team_id == team_id)
     ).all()
@@ -414,7 +427,12 @@ def list_team_events(team_id: int, session: Session = Depends(get_session)):
 
 
 @router.get("/teams/{team_id}/past_events")
-def list_past_events(team_id: int, session: Session = Depends(get_session)):
+def list_past_events(
+    team_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    _require_team_member(team_id, current_user, session)
     events = session.exec(
         select(TeamEvent).where(TeamEvent.team_id == team_id)
     ).all()
