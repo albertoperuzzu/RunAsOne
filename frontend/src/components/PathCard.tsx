@@ -25,7 +25,8 @@ type Props = {
 };
 
 function resolveUrl(url: string): string {
-  if (url.startsWith("http") || url.startsWith("/")) return url.startsWith("/") ? `${API_BASE_URL}${url}` : url;
+  if (url.startsWith("/uploads/")) return `${API_BASE_URL}${url}`;
+  if (url.startsWith("http") || url.startsWith("/")) return url;
   return `${API_BASE_URL}/uploads/${url}`;
 }
 

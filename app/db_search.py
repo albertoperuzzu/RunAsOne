@@ -6,7 +6,7 @@ from typing import List, Optional
 from app.models import User, Team, UserTeamLink, Activity, TeamEvent, TeamPost, EventPhoto, PostPhoto, Notification, UserPath
 from app.custom_beans import TeamStatsResponse
 from app.cloudinary_utils import is_production, upload_media
-from sqlmodel import Session, select
+from sqlmodel import Session, select, delete, update
 from app.auth_helpers import get_current_user
 import uuid
 import shutil
@@ -504,6 +504,9 @@ def delete_event(
         raise HTTPException(status_code=404, detail="Evento non trovato")
     if event.creator_id != current_user.id:
         raise HTTPException(status_code=403, detail="Solo il creatore può cancellare l'evento")
+    # Postgres applica le foreign key: prima si sganciano i post e si tolgono le foto
+    session.exec(update(TeamPost).where(TeamPost.event_id == event_id).values(event_id=None))
+    session.exec(delete(EventPhoto).where(EventPhoto.event_id == event_id))
     session.delete(event)
     session.commit()
 
@@ -674,6 +677,8 @@ def delete_post(
     if post.user_id != current_user.id and link.role != "admin":
         raise HTTPException(status_code=403, detail="Non puoi eliminare questo post")
 
+    session.exec(delete(Notification).where(Notification.post_id == post_id))
+    session.exec(delete(PostPhoto).where(PostPhoto.post_id == post_id))
     session.delete(post)
     session.commit()
 

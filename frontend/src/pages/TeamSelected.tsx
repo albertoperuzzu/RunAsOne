@@ -68,7 +68,7 @@ type Tab = "home" | "members" | "paths" | "events";
 
 function resolveUrl(url: string): string {
   if (url.startsWith("http")) return url;
-  if (url.startsWith("/")) return `${API_BASE_URL}${url}`;
+  if (url.startsWith("/")) return url.startsWith("/uploads/") ? `${API_BASE_URL}${url}` : url;
   return `${API_BASE_URL}/uploads/${url}`;
 }
 
@@ -289,6 +289,7 @@ export default function TeamSelected() {
       if (!res.ok) { setEditError((await res.json()).detail || "Errore cancellazione."); return; }
       setEvents((prev) => prev.filter((e) => e.id !== editingEvent.id));
       setEditingEvent(null);
+      await fetchPosts();
     } catch { setEditError("Errore di rete."); }
   };
 
