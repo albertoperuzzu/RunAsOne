@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -19,6 +20,10 @@ import ProfilePage from "./pages/ProfilePage.tsx";
 import EditProfile from "./pages/EditProfile.tsx";
 import NotificationsPage from "./pages/NotificationsPage.tsx";
 import CalendarPage from "./pages/CalendarPage.tsx";
+
+// Caricate solo quando servono: il resto dell'app, usato da telefono, non ne paga il peso
+const AnalysisPage = lazy(() => import("./pages/AnalysisPage.tsx"));
+const ActivityAnalysisPage = lazy(() => import("./pages/ActivityAnalysisPage.tsx"));
 
 function App() {
   return (
@@ -67,6 +72,14 @@ function App() {
         />
         <Route path="/calendar" element={ <PrivateRoute>
             <CalendarPage />
+          </PrivateRoute> }
+        />
+        <Route path="/analysis" element={ <PrivateRoute>
+            <Suspense fallback={null}><AnalysisPage /></Suspense>
+          </PrivateRoute> }
+        />
+        <Route path="/analysis/:id" element={ <PrivateRoute>
+            <Suspense fallback={null}><ActivityAnalysisPage /></Suspense>
           </PrivateRoute> }
         />
         <Route path="/teams/:id" element={<TeamSelected />} />

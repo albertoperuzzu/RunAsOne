@@ -83,6 +83,7 @@ export default function Navbar() {
           {[
             { to: "/home", label: "Home" },
             { to: "/activities", label: "Attività" },
+            { to: "/analysis", label: "Analisi" },
             { to: "/calendar", label: "Calendario" },
             { to: "/paths", label: "Percorsi" },
             { to: "/teams", label: "Teams" },

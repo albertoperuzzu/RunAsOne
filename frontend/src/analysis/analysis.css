@@ -1,0 +1,81 @@
+/* Viste di analisi: superfici chiare e piene, per leggere bene linee sottili e numeri.
+   Tutto è sotto .an-root, quindi non tocca il resto dell'app. */
+.an-root {
+  --an-surface: #ffffff;
+  --an-ink: #1d1338;
+  --an-ink-2: #655d7c;
+  --an-grid: #e9e6f0;
+  --an-1: #7b2fbe;
+  --an-2: #e8175d;
+  --an-3: #0089a8;
+  --an-good: #0a7a3b;
+  color: var(--an-ink);
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 3rem;
+}
+.an-header { padding-right: 7rem; margin-bottom: 1.25rem; }
+.an-title { font-size: 1.75rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.an-muted { color: var(--an-ink-2); font-size: 0.875rem; }
+.an-link { color: var(--an-1); font-weight: 600; text-decoration: none; }
+.an-link:hover { text-decoration: underline; }
+
+.an-card {
+  background: var(--an-surface);
+  border: 1px solid var(--an-grid);
+  border-radius: 14px;
+  padding: 1rem 1.25rem;
+  min-width: 0;
+}
+.an-card-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.an-card h2 { font-size: 1rem; font-weight: 600; }
+.an-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) {
+  .an-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .an-cols-detail { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
+  .an-span-2 { grid-column: span 2; }
+}
+
+.an-tiles { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 1rem; }
+.an-tile-value { font-size: 1.6rem; font-weight: 600; line-height: 1.25; }
+
+.an-filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; }
+.an-seg { display: inline-flex; background: var(--an-surface); border: 1px solid var(--an-grid); border-radius: 10px; padding: 3px; }
+.an-seg button { padding: 0.35rem 0.8rem; border-radius: 7px; font-size: 0.875rem; color: var(--an-ink-2); cursor: pointer; }
+.an-seg button:hover { color: var(--an-ink); }
+.an-seg button[aria-pressed="true"] { background: var(--an-1); color: #fff; font-weight: 600; }
+.an-text-btn { color: var(--an-ink-2); font-size: 0.8125rem; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+.an-text-btn:hover { color: var(--an-ink); }
+.an-root :focus-visible { outline: 2px solid var(--an-1); outline-offset: 2px; }
+
+.an-legend { display: flex; gap: 1rem; font-size: 0.8125rem; color: var(--an-ink-2); margin-bottom: 0.25rem; }
+.an-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.an-key-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+.an-chart { position: relative; }
+.an-chart svg { display: block; width: 100%; }
+.an-chart text { fill: var(--an-ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.an-tip {
+  position: absolute; pointer-events: none; z-index: 10; min-width: 120px; max-width: 240px;
+  background: var(--an-surface); border: 1px solid var(--an-grid); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(29, 19, 56, 0.16); padding: 0.5rem 0.65rem; font-size: 0.8125rem;
+}
+.an-tip b { font-weight: 600; }
+
+.an-scroll { overflow: auto; max-height: 460px; }
+.an-scroll-x { overflow-x: auto; }
+.an-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.an-table th {
+  position: sticky; top: 0; background: var(--an-surface); color: var(--an-ink-2); font-weight: 500;
+  text-align: right; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--an-grid); white-space: nowrap; z-index: 1;
+}
+.an-table td { text-align: right; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--an-grid); white-space: nowrap; }
+.an-table th:first-child, .an-table td:first-child, .an-table .an-left { text-align: left; }
+.an-table .an-name { white-space: normal; min-width: 180px; overflow-wrap: anywhere; }
+.an-table tbody tr:hover, .an-table tbody tr:focus-within { background: #f7f5fb; }
+.an-table th button { cursor: pointer; font-weight: inherit; }
+.an-table th button:hover { color: var(--an-ink); }
+
+.an-bar { height: 10px; border-radius: 0 4px 4px 0; background: var(--an-1); min-width: 2px; }
+.an-map { height: 420px; border-radius: 10px; overflow: hidden; isolation: isolate; }
+.an-input { width: 5rem; border: 1px solid #b9b2cb; border-radius: 6px; padding: 0.15rem 0.4rem; font-size: 0.875rem; }
