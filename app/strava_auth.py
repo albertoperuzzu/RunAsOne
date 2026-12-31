@@ -1,110 +1,198 @@
-from fastapi import APIRouter, Depends, Request, HTTPException
-from fastapi.responses import RedirectResponse
+"""Collegamento OAuth con Strava.
+
+Regole dell'API Policy di Strava (giugno 2026) da rispettare in tutto il codice:
+- i dati di un atleta si mostrano solo a quell'atleta: mai in team, classifiche o statistiche;
+- niente archiviazione: per questo le attività non vengono salvate nel DB (vedi strava_api.py).
+"""
+import logging
 import os
-import httpx
-from urllib.parse import urlencode
-from dotenv import load_dotenv
-from sqlmodel import Session
-from app.auth_helpers import get_current_user
-from app.database import get_session
-from app.models import User
-from app.utils import verify_token
-from app.config import FRONTEND_URL
 import time
-import requests
+from datetime import datetime, timedelta
+from urllib.parse import urlencode
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, HTTPException
+from jose import JWTError, jwt
+from pydantic import BaseModel
+from sqlmodel import Session
+
+from app.auth_helpers import ALGORITHM, SECRET_KEY, get_current_user
+from app.config import FRONTEND_URL
+from app.database import get_session
+from app.models import StravaConnection, User
 
 load_dotenv()
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 CLIENT_ID = os.getenv("STRAVA_CLIENT_ID")
 CLIENT_SECRET = os.getenv("STRAVA_CLIENT_SECRET")
-REDIRECT_URI = os.getenv("STRAVA_REDIRECT_URI")
+# Pagina del frontend: il codice viene poi inviato a /strava/connect dall'utente loggato.
+REDIRECT_URI = os.getenv("STRAVA_REDIRECT_URI") or f"{FRONTEND_URL}/strava-redirect"
 
-@router.get("/strava_login")
-def login(token: str):
+OAUTH_BASE = "https://www.strava.com/oauth"
+SCOPE = "activity:read"
+STATE_MINUTES = 15
+TIMEOUT = 15
+
+NOT_CONNECTED = "Account Strava non collegato"
+EXPIRED = "Il collegamento con Strava non è più valido. Ricollega l'account."
+
+
+class StravaCode(BaseModel):
+    code: str
+    state: str
+    scope: str = ""
+
+
+def is_configured() -> bool:
+    return bool(CLIENT_ID and CLIENT_SECRET)
+
+
+def _require_configured():
+    if not is_configured():
+        raise HTTPException(status_code=503, detail="Integrazione Strava non configurata")
+
+
+def _create_state(user_id: int) -> str:
+    # Niente chiave "user_id": get_current_user accetterebbe lo state come access token.
+    return jwt.encode(
+        {
+            "strava_uid": user_id,
+            "type": "strava_state",
+            "exp": datetime.utcnow() + timedelta(minutes=STATE_MINUTES),
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+
+
+def _check_state(state: str, user_id: int):
+    try:
+        payload = jwt.decode(state, SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=400, detail="Richiesta Strava scaduta. Riprova.")
+    if payload.get("type") != "strava_state" or payload.get("strava_uid") != user_id:
+        raise HTTPException(status_code=400, detail="Richiesta Strava non valida. Riprova.")
+
+
+def _token_request(data: dict) -> httpx.Response:
+    try:
+        return httpx.post(
+            f"{OAUTH_BASE}/token",
+            data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **data},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Strava non risponde. Riprova più tardi.")
+
+
+@router.get("/status")
+def status(
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return {
+        "configured": is_configured(),
+        "connected": db.get(StravaConnection, current_user.id) is not None,
+    }
+
+
+@router.get("/authorize_url")
+def authorize_url(current_user: User = Depends(get_current_user)):
+    _require_configured()
     params = {
         "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
         "response_type": "code",
-        "scope": "activity:read_all",
-        "state": token
+        "approval_prompt": "auto",
+        "scope": SCOPE,
+        "state": _create_state(current_user.id),
     }
-    return RedirectResponse(f"https://www.strava.com/oauth/authorize?{urlencode(params)}")
+    return {"url": f"{OAUTH_BASE}/authorize?{urlencode(params)}"}
 
 
-@router.get("/callback")
-async def callback(
-    request: Request,
+@router.post("/connect")
+def connect(
+    payload: StravaCode,
     db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
 ):
-    code = request.query_params.get("code")
-    state = request.query_params.get("state")
+    _require_configured()
+    _check_state(payload.state, current_user.id)
+    # Nella schermata di Strava l'utente può togliere la spunta ai permessi
+    if SCOPE not in payload.scope.split(","):
+        raise HTTPException(
+            status_code=400,
+            detail="Per collegare Strava devi consentire l'accesso alle attività.",
+        )
 
-    if not state:
-        raise HTTPException(status_code=400, detail="Missing state parameter")
+    res = _token_request({"code": payload.code, "grant_type": "authorization_code"})
+    if res.status_code != 200:
+        logger.warning("Strava token exchange: HTTP %s", res.status_code)
+        raise HTTPException(status_code=400, detail="Strava ha rifiutato il collegamento. Riprova.")
+    data = res.json()
 
-    try:
-        payload = verify_token(state) 
-        user_id = payload.get("user_id")
-    except Exception as e:
-        raise HTTPException(status_code=401, detail="Invalid token in state parameter")
+    conn = db.get(StravaConnection, current_user.id) or StravaConnection(user_id=current_user.id)
+    _store_tokens(conn, data, db)
+    return {"message": "Account Strava collegato con successo"}
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post("https://www.strava.com/oauth/token", data={
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-            "code": code,
-            "grant_type": "authorization_code"
-        })
+@router.delete("/disconnect")
+def disconnect(
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    conn = db.get(StravaConnection, current_user.id)
+    if conn:
+        try:
+            res = httpx.post(
+                f"{OAUTH_BASE}/revoke",
+                auth=(CLIENT_ID or "", CLIENT_SECRET or ""),
+                data={"token": conn.refresh_token, "token_type_hint": "refresh_token"},
+                timeout=TIMEOUT,
+            )
+            if res.status_code != 200:
+                logger.warning("Strava revoke: HTTP %s", res.status_code)
+        except httpx.HTTPError as e:
+            logger.warning("Strava revoke: %s", type(e).__name__)
+        # I token si cancellano comunque: l'utente ha chiesto di scollegarsi
+        db.delete(conn)
+        db.commit()
+    return {"message": "Account Strava scollegato"}
 
-        if response.status_code != 200:
-            raise HTTPException(status_code=400, detail="Strava token exchange failed")
 
-        data = response.json()
-        strava_id = data["athlete"]["id"]
-        access_token = data["access_token"]
-        refresh_token = data["refresh_token"]
-        expires_at = data["expires_at"]
-
-    user.strava_id = strava_id
-    user.strava_access_token = access_token
-    user.strava_refresh_token = refresh_token
-    user.strava_token_expires_at = expires_at
-    user.strava_connected = True
+def _store_tokens(conn: StravaConnection, data: dict, db: Session):
+    conn.access_token = data["access_token"]
+    conn.refresh_token = data["refresh_token"]
+    conn.expires_at = data["expires_at"]
+    db.add(conn)
     db.commit()
 
-    return RedirectResponse(url=f"{FRONTEND_URL}/strava-redirect")
+
+def drop_connection(conn: StravaConnection, db: Session):
+    """L'utente ha revocato l'accesso da Strava: i token non servono più."""
+    db.delete(conn)
+    db.commit()
+    raise HTTPException(status_code=409, detail=EXPIRED)
 
 
-def get_valid_strava_token(user, session):
-    now = int(time.time())
+def get_valid_connection(user: User, db: Session) -> StravaConnection:
+    _require_configured()
+    conn = db.get(StravaConnection, user.id)
+    if not conn:
+        raise HTTPException(status_code=409, detail=NOT_CONNECTED)
+    if conn.expires_at > time.time() + 60:
+        return conn
 
-    # Token valido
-    if user.strava_token_expires_at and user.strava_token_expires_at > now:
-        return user.strava_access_token
-
-    # Token scaduto
-    response = requests.post(
-        "https://www.strava.com/oauth/token",
-        data={
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-            "grant_type": "refresh_token",
-            "refresh_token": user.strava_refresh_token,
-        }
-    ).json()
-
-    # Aggiorna DB
-    user.strava_access_token = response["access_token"]
-    user.strava_refresh_token = response["refresh_token"]
-    user.strava_token_expires_at = response["expires_at"]
-    
-    session.add(user)
-    session.commit()
-
-    return user.strava_access_token
+    res = _token_request({"grant_type": "refresh_token", "refresh_token": conn.refresh_token})
+    # Solo se è il refresh token a non valere: un client secret sbagliato
+    # non deve scollegare tutti gli utenti
+    if res.status_code in (400, 401) and "RefreshToken" in res.text:
+        drop_connection(conn, db)
+    if res.status_code != 200:
+        raise HTTPException(status_code=502, detail="Strava non risponde. Riprova più tardi.")
+    _store_tokens(conn, res.json(), db)
+    return conn

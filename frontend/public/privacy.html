@@ -41,6 +41,12 @@
         <li>Dati delle attività sportive sincronizzate (corsa, escursionismo, trail running, mountain bike): distanza, dislivello, velocità, tracciato GPS (polyline), data e ora. Nessuna altra categoria di attività viene importata.</li>
       </ul>
 
+      <h3 class="font-semibold mt-3 mb-1">Integrazione Strava</h3>
+      <ul class="list-disc pl-6 mb-3">
+        <li>Token di accesso a Strava, conservati nel database dell'app, solo se l'utente sceglie di collegare il proprio account. Scollegando Strava i token vengono revocati e cancellati.</li>
+        <li>Le attività Strava vengono lette al momento della visualizzazione, mostrate solo all'utente a cui appartengono e non vengono salvate da RunAsOne. Non compaiono nei team, nelle classifiche o nelle statistiche.</li>
+      </ul>
+
       <h3 class="font-semibold mt-3 mb-1">Contenuti creati dall'utente</h3>
       <ul class="list-disc pl-6 mb-3">
         <li>Percorsi GPX caricati dall'utente: nome, tracciato, distanza, dislivello, file GPX, foto opzionale.</li>
@@ -66,6 +72,7 @@
       <h2 class="text-xl font-semibold mt-6 mb-2">4. Servizi terzi</h2>
       <ul class="list-disc pl-6 mb-4">
         <li><strong>Garmin Connect</strong>: utilizzato per l'autenticazione e la sincronizzazione delle attività. L'utente autorizza esplicitamente il collegamento. I dati ottenuti sono trattati come descritto al punto 2.</li>
+        <li><strong>Strava</strong>: utilizzato, se l'utente lo collega, per mostrargli le proprie attività. L'utente autorizza esplicitamente il collegamento.</li>
         <li><strong>Cloudinary</strong>: le immagini caricate (foto profilo, foto percorsi, foto eventi e post) vengono archiviate su Cloudinary in ambiente di produzione.</li>
         <li><strong>Vercel</strong>: la piattaforma di hosting su cui è eseguita l'applicazione (server a Londra, Regno Unito).</li>
         <li><strong>Supabase</strong>: il database PostgreSQL in cui sono conservati i dati dell'app (server a Londra, Regno Unito).</li>
@@ -80,7 +87,7 @@
         esclusivamente quando richiesto dalla legge o per adempiere a obblighi legali.
       </p>
       <p class="mb-4">
-        All'interno dell'app, nome, foto profilo e attività sincronizzate di un utente sono visibili
+        All'interno dell'app, nome, foto profilo e attività sincronizzate da Garmin di un utente sono visibili
         agli altri membri dei team di cui l'utente fa parte (ad esempio nelle classifiche e nelle
         statistiche di team). I dati non sono visibili a chi non appartiene al team.
       </p>

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import ActivityCard from "../components/ActivityCard";
 import Navbar from "../components/Navbar";
 import Button from "../components/Button";
+import StravaSection from "../components/StravaSection";
 import { RefreshCcw } from "lucide-react";
 import API_BASE_URL from "../config";
 import { useAuth } from "../context/AuthContext";
@@ -128,6 +129,8 @@ export default function ActivitiesPage() {
         </div>
 
         {error && <p className="text-accent text-sm mb-4">{error}</p>}
+
+        <StravaSection />
 
         <ul className="space-y-4">
           {activities.map((activity) => (

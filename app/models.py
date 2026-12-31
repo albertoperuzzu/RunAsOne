@@ -59,6 +59,14 @@ class User(SQLModel, table=True):
     teams: List["Team"] = Relationship(back_populates="members", link_model=UserTeamLink)
 
 
+class StravaConnection(SQLModel, table=True):
+    """Solo i token: le attività Strava non si salvano (vedi strava_auth.py)."""
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    access_token: str = Field(repr=False)
+    refresh_token: str = Field(repr=False)
+    expires_at: int
+
+
 class UserCreate(SQLModel):
     email: str
     name: str
