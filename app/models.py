@@ -1,6 +1,6 @@
 import os
 from sqlmodel import SQLModel, Field, Relationship, UniqueConstraint
-from sqlalchemy import Column, JSON, BigInteger
+from sqlalchemy import Column, Index, JSON, BigInteger
 from sqlalchemy.dialects.postgresql import JSONB
 from typing import Optional, List
 from datetime import datetime
@@ -15,7 +15,9 @@ else:
 
 class Activity(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
-    garmin_id: int = Field(sa_column=Column(BigInteger, nullable=False, index=True))
+    garmin_id: Optional[int] = Field(default=None, sa_column=Column(BigInteger, nullable=True, index=True))
+    source: str = Field(default="garmin", sa_column_kwargs={"server_default": "garmin"})
+    external_id: Optional[str] = Field(default=None)  # id nella fonte, se non è Garmin
     name: str
     distance: Optional[float] = Field(default=None)
     elevation : Optional[float] = Field(default=None)
@@ -28,7 +30,13 @@ class Activity(SQLModel, table=True):
     avg_speed : Optional[float] = Field(default=None)
     max_speed : Optional[float] = Field(default=None)
     elev_high : Optional[float] = Field(default=None)
-    __table_args__ = (UniqueConstraint("garmin_id", "user_id"),)
+    duration: Optional[float] = Field(default=None)  # secondi
+    avg_hr: Optional[float] = Field(default=None)    # bpm
+    max_hr: Optional[float] = Field(default=None)    # bpm
+    __table_args__ = (
+        UniqueConstraint("garmin_id", "user_id"),
+        Index("ux_activity_user_source_external", "user_id", "source", "external_id", unique=True),
+    )
     user: Optional["User"] = Relationship(back_populates="activities")
 
 
@@ -61,6 +69,14 @@ class User(SQLModel, table=True):
 
 class StravaConnection(SQLModel, table=True):
     """Solo i token: le attività Strava non si salvano (vedi strava_auth.py)."""
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    access_token: str = Field(repr=False)
+    refresh_token: str = Field(repr=False)
+    expires_at: int
+
+
+class UltrahumanConnection(SQLModel, table=True):
+    """Solo i token: i dati di salute non si salvano (vedi ultrahuman.py)."""
     user_id: int = Field(foreign_key="user.id", primary_key=True)
     access_token: str = Field(repr=False)
     refresh_token: str = Field(repr=False)

@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import API_BASE_URL from "../config";
 
-// Strava rimanda qui con code, state e scope: li inviamo al backend come utente loggato.
-export default function StravaRedirect() {
+// Il servizio collegato rimanda qui con code, state e scope: li inviamo al backend come utente loggato.
+export default function OAuthRedirect({ name, path }: { name: string; path: string }) {
   const [params] = useSearchParams();
   const { token } = useAuth();
   const navigate = useNavigate();
@@ -13,12 +13,12 @@ export default function StravaRedirect() {
 
   const code = params.get("code");
   const state = params.get("state");
-  const error = !code || !state ? "Collegamento con Strava annullato." : failure;
+  const error = !code || !state ? `Collegamento con ${name} annullato.` : failure;
 
   useEffect(() => {
     if (!code || !state || !token || sent.current) return;
     sent.current = true;
-    fetch(`${API_BASE_URL}/strava/connect`, {
+    fetch(`${API_BASE_URL}${path}/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ code, state, scope: params.get("scope") ?? "" }),
@@ -29,10 +29,10 @@ export default function StravaRedirect() {
           return;
         }
         const data = await res.json().catch(() => ({}));
-        setFailure(data.detail || "Errore durante il collegamento con Strava.");
+        setFailure(data.detail || `Errore durante il collegamento con ${name}.`);
       })
       .catch(() => setFailure("Errore di rete o del server."));
-  }, [code, state, token, params, navigate]);
+  }, [code, state, token, params, navigate, name, path]);
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
@@ -45,7 +45,7 @@ export default function StravaRedirect() {
             </Link>
           </>
         ) : (
-          <p className="text-white">Collegamento con Strava in corso...</p>
+          <p className="text-white">Collegamento con {name} in corso...</p>
         )}
       </div>
     </div>

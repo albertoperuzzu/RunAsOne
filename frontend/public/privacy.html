@@ -47,6 +47,12 @@
         <li>Le attività Strava vengono lette al momento della visualizzazione, mostrate solo all'utente a cui appartengono e non vengono salvate da RunAsOne. Non compaiono nei team, nelle classifiche o nelle statistiche.</li>
       </ul>
 
+      <h3 class="font-semibold mt-3 mb-1">Integrazione Ultrahuman</h3>
+      <ul class="list-disc pl-6 mb-3">
+        <li>Token di accesso a Ultrahuman, conservati nel database dell'app, solo se l'utente sceglie di collegare il proprio account. Scollegando Ultrahuman i token vengono revocati e cancellati.</li>
+        <li>Dati relativi alla salute (sonno, variabilità cardiaca, battito a riposo, recupero, movimento, passi, VO2 max): vengono letti al momento della visualizzazione, mostrati solo all'utente a cui appartengono e non vengono salvati da RunAsOne.</li>
+      </ul>
+
       <h3 class="font-semibold mt-3 mb-1">Contenuti creati dall'utente</h3>
       <ul class="list-disc pl-6 mb-3">
         <li>Percorsi GPX caricati dall'utente: nome, tracciato, distanza, dislivello, file GPX, foto opzionale.</li>
@@ -73,6 +79,7 @@
       <ul class="list-disc pl-6 mb-4">
         <li><strong>Garmin Connect</strong>: utilizzato per l'autenticazione e la sincronizzazione delle attività. L'utente autorizza esplicitamente il collegamento. I dati ottenuti sono trattati come descritto al punto 2.</li>
         <li><strong>Strava</strong>: utilizzato, se l'utente lo collega, per mostrargli le proprie attività. L'utente autorizza esplicitamente il collegamento.</li>
+        <li><strong>Ultrahuman</strong>: utilizzato, se l'utente lo collega, per mostrargli i propri dati di recupero e sonno. L'utente autorizza esplicitamente il collegamento.</li>
         <li><strong>Cloudinary</strong>: le immagini caricate (foto profilo, foto percorsi, foto eventi e post) vengono archiviate su Cloudinary in ambiente di produzione.</li>
         <li><strong>Vercel</strong>: la piattaforma di hosting su cui è eseguita l'applicazione (server a Londra, Regno Unito).</li>
         <li><strong>Supabase</strong>: il database PostgreSQL in cui sono conservati i dati dell'app (server a Londra, Regno Unito).</li>

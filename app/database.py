@@ -48,6 +48,15 @@ def migrate_db():
         "ALTER TABLE teamevent ADD COLUMN path_id INTEGER REFERENCES userpath(id)",
         "ALTER TABLE userpath ADD COLUMN gpx_url TEXT",
         'ALTER TABLE "user" ADD COLUMN garmin_mfa_state TEXT',
+        "ALTER TABLE activity ADD COLUMN source VARCHAR NOT NULL DEFAULT 'garmin'",
+        "ALTER TABLE activity ADD COLUMN external_id VARCHAR",
+        "ALTER TABLE activity ADD COLUMN duration FLOAT",
+        "ALTER TABLE activity ADD COLUMN avg_hr FLOAT",
+        "ALTER TABLE activity ADD COLUMN max_hr FLOAT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_activity_user_source_external ON activity (user_id, source, external_id)",
+        # Le attività Apple non hanno garmin_id. SQLite non supporta questa modifica:
+        # in locale, con un database.db già esistente, va ricreato il file.
+        "ALTER TABLE activity ALTER COLUMN garmin_id DROP NOT NULL",
     ]
     with engine.connect() as conn:
         for sql in migrations:

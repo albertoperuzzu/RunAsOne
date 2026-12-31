@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import MapPreview from "./MapPreview";
 import connectButton from "../assets/strava_connect.svg";
 import poweredBy from "../assets/strava_powered_by.svg";
@@ -18,6 +18,8 @@ type StravaActivity = {
   url: string;
 };
 
+const PREVIEW = 3;
+
 function formatDuration(seconds: number) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -31,7 +33,8 @@ function formatDuration(seconds: number) {
 export default function StravaSection() {
   const { token } = useAuth();
   const [status, setStatus] = useState<{ configured: boolean; connected: boolean } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const loaded = useRef(false);
   const [activities, setActivities] = useState<StravaActivity[]>([]);
   const [nextPage, setNextPage] = useState<number | null>(1);
   const [busy, setBusy] = useState(false);
@@ -82,21 +85,25 @@ export default function StravaSection() {
       setNextPage(data.has_more ? page + 1 : null);
     });
 
-  const toggle = () => {
-    if (!open && activities.length === 0) loadPage(1);
-    setOpen(!open);
-  };
-
   const disconnect = () =>
     run(async () => {
       await request("/strava/disconnect", "DELETE");
       setStatus({ configured: true, connected: false });
       setActivities([]);
       setNextPage(1);
-      setOpen(false);
+      setExpanded(false);
+      loaded.current = false;
     });
 
+  // Collegato: le attività arrivano da sole all'apertura della pagina
+  useEffect(() => {
+    if (!status?.connected || loaded.current) return;
+    loaded.current = true;
+    loadPage(1);
+  });
+
   if (!status?.configured) return null;
+  const visible = expanded ? activities : activities.slice(0, PREVIEW);
 
   return (
     <section className="mb-6">
@@ -110,9 +117,7 @@ export default function StravaSection() {
         </button>
       ) : (
         <>
-          <button onClick={toggle} className="text-indaco text-sm font-semibold underline">
-            {open ? "Nascondi attività Strava" : "Mostra attività Strava"}
-          </button>
+          <span className="text-indaco text-sm font-semibold">Strava</span>
           <span className="text-indaco/40 text-sm mx-2">·</span>
           <button
             onClick={disconnect}
@@ -128,9 +133,9 @@ export default function StravaSection() {
       </p>
       {error && <p className="text-accent text-sm mt-2">{error}</p>}
 
-      {status.connected && open && (
+      {status.connected && (
         <div className="mt-4 space-y-4">
-          {activities.map((a) => (
+          {visible.map((a) => (
             <div key={a.id} className="glass rounded-xl p-5">
               <p className="text-white font-semibold text-lg">{a.name}</p>
               <p className="text-white/70 text-sm mb-3">
@@ -164,7 +169,12 @@ export default function StravaSection() {
           {!busy && !error && activities.length === 0 && nextPage === null && (
             <p className="text-indaco/70 text-sm">Nessuna corsa, escursione o uscita in MTB su Strava.</p>
           )}
-          {!busy && nextPage !== null && (
+          {!expanded && activities.length > PREVIEW && (
+            <button onClick={() => setExpanded(true)} className="text-indaco text-sm underline">
+              Mostra tutte
+            </button>
+          )}
+          {!busy && nextPage !== null && (expanded || activities.length <= PREVIEW) && (
             <button onClick={() => loadPage(nextPage)} className="text-indaco text-sm underline">
               Carica altre
             </button>

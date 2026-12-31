@@ -147,6 +147,8 @@ def export_gpx(
     ).first()
     if not activity:
         raise HTTPException(status_code=404, detail="Attività non trovata")
+    if activity.garmin_id is None:
+        raise HTTPException(status_code=404, detail="GPX disponibile solo per le attività Garmin")
 
     garmin = get_garmin_client(current_user)
 

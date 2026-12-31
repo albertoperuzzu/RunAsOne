@@ -7,20 +7,19 @@ Regole dell'API Policy di Strava (giugno 2026) da rispettare in tutto il codice:
 import logging
 import os
 import time
-from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException
-from jose import JWTError, jwt
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from app.auth_helpers import ALGORITHM, SECRET_KEY, get_current_user
+from app.auth_helpers import get_current_user
 from app.config import FRONTEND_URL
 from app.database import get_session
 from app.models import StravaConnection, User
+from app.oauth_state import check_state, create_state
 
 load_dotenv()
 
@@ -34,7 +33,6 @@ REDIRECT_URI = os.getenv("STRAVA_REDIRECT_URI") or f"{FRONTEND_URL}/strava-redir
 
 OAUTH_BASE = "https://www.strava.com/oauth"
 SCOPE = "activity:read"
-STATE_MINUTES = 15
 TIMEOUT = 15
 
 NOT_CONNECTED = "Account Strava non collegato"
@@ -54,28 +52,6 @@ def is_configured() -> bool:
 def _require_configured():
     if not is_configured():
         raise HTTPException(status_code=503, detail="Integrazione Strava non configurata")
-
-
-def _create_state(user_id: int) -> str:
-    # Niente chiave "user_id": get_current_user accetterebbe lo state come access token.
-    return jwt.encode(
-        {
-            "strava_uid": user_id,
-            "type": "strava_state",
-            "exp": datetime.utcnow() + timedelta(minutes=STATE_MINUTES),
-        },
-        SECRET_KEY,
-        algorithm=ALGORITHM,
-    )
-
-
-def _check_state(state: str, user_id: int):
-    try:
-        payload = jwt.decode(state, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
-        raise HTTPException(status_code=400, detail="Richiesta Strava scaduta. Riprova.")
-    if payload.get("type") != "strava_state" or payload.get("strava_uid") != user_id:
-        raise HTTPException(status_code=400, detail="Richiesta Strava non valida. Riprova.")
 
 
 def _token_request(data: dict) -> httpx.Response:
@@ -109,7 +85,7 @@ def authorize_url(current_user: User = Depends(get_current_user)):
         "response_type": "code",
         "approval_prompt": "auto",
         "scope": SCOPE,
-        "state": _create_state(current_user.id),
+        "state": create_state("strava", current_user.id),
     }
     return {"url": f"{OAUTH_BASE}/authorize?{urlencode(params)}"}
 
@@ -121,7 +97,7 @@ def connect(
     current_user: User = Depends(get_current_user),
 ):
     _require_configured()
-    _check_state(payload.state, current_user.id)
+    check_state("strava", payload.state, current_user.id)
     # Nella schermata di Strava l'utente può togliere la spunta ai permessi
     if SCOPE not in payload.scope.split(","):
         raise HTTPException(

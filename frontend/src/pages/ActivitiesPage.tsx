@@ -4,6 +4,7 @@ import ActivityCard from "../components/ActivityCard";
 import Navbar from "../components/Navbar";
 import Button from "../components/Button";
 import StravaSection from "../components/StravaSection";
+import UltrahumanSection from "../components/UltrahumanSection";
 import { RefreshCcw } from "lucide-react";
 import API_BASE_URL from "../config";
 import { useAuth } from "../context/AuthContext";
@@ -130,6 +131,7 @@ export default function ActivitiesPage() {
 
         {error && <p className="text-accent text-sm mb-4">{error}</p>}
 
+        <UltrahumanSection />
         <StravaSection />
 
         <ul className="space-y-4">
