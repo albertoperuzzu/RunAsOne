@@ -84,6 +84,8 @@ def accept_invite(
     invite = db.get(TeamInvite, invite_id)
     if not invite or invite.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Invito non valido")
+    if invite.accepted:
+        raise HTTPException(status_code=400, detail="Invito già accettato")
 
     invite.accepted = True
 
