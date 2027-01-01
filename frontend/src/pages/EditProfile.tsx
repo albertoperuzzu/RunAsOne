@@ -49,6 +49,7 @@ export default function EditProfile() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ email: newEmail }),
       });
+      if (res.status === 400) { alert((await res.json()).detail); return; }
       if (!res.ok) throw new Error();
       navigate("/profile");
     } catch { alert("Errore durante il salvataggio."); }
