@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import Navbar from "../components/Navbar";
+import StravaSection from "../components/StravaSection";
+import UltrahumanSection from "../components/UltrahumanSection";
 import { RouteGlyph } from "../design/Route";
 import { useFeedback } from "../design/Feedback";
 import { CountUp, Empty, Failure, Loading, Logo, Screen, SmallScene } from "../design/ui";
@@ -110,6 +112,8 @@ export default function ActivitiesPage() {
               </section>
             )}
             {months.length === 0 && status && <p className="r-note mt-3" role="status">{status}</p>}
+            <UltrahumanSection />
+            <StravaSection />
           </>
         )}
       </Screen>

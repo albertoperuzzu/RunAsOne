@@ -10,6 +10,7 @@ import HomePage from "./pages/HomePage";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import NotificationsPage from "./pages/NotificationsPage";
+import OAuthRedirect from "./pages/OAuthRedirect";
 import PathsPage from "./pages/PathsPage";
 import ProfilePage from "./pages/ProfilePage";
 import RunPage from "./pages/RunPage";
@@ -45,6 +46,8 @@ export default function App() {
             <Route path="/activities" element={<ActivitiesPage />} />
             <Route path="/activities/:id" element={<RunPage />} />
             <Route path="/garmin-connect" element={<GarminConnect />} />
+            <Route path="/strava-redirect" element={<OAuthRedirect name="Strava" path="/strava" />} />
+            <Route path="/ultrahuman-redirect" element={<OAuthRedirect name="Ultrahuman" path="/ultrahuman" />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
           </Route>

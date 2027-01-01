@@ -9,6 +9,10 @@ from app.database import engine, create_db_and_tables, migrate_db, get_session
 from fastapi.middleware.cors import CORSMiddleware
 from app.garmin_auth import router as garmin_auth_router
 from app.garmin_api import router as garmin_router
+from app.strava_auth import router as strava_auth_router
+from app.strava_api import router as strava_router
+from app.ultrahuman import router as ultrahuman_router
+from app.apple_health import router as apple_health_router
 from app.db_search import router as db_router
 from app.invites import router as invites_router
 from app.profile import router as profile_router
@@ -249,6 +253,10 @@ def logout():
 
 app.include_router(garmin_auth_router, prefix="/garmin")
 app.include_router(garmin_router, prefix="/garmin_api")
+app.include_router(strava_auth_router, prefix="/strava")
+app.include_router(strava_router, prefix="/strava_api")
+app.include_router(ultrahuman_router, prefix="/ultrahuman")
+app.include_router(apple_health_router, prefix="/apple_health")
 app.include_router(db_router, prefix="/db")
 app.include_router(invites_router, prefix="/handle_invites")
 app.include_router(profile_router, prefix="/handle_profile")
