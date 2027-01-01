@@ -1,105 +1,113 @@
-import { useEffect, useState } from "react";
-import Navbar from "../components/Navbar";
-import { Pencil } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import API_BASE_URL from "../config";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Camera, ChevronRight, LogOut } from "lucide-react";
+import { Face } from "../design/Runners";
+import { useFeedback } from "../design/Feedback";
+import { BackButton, Failure, Field, FileField, Loading, Modal, Screen, SmallScene } from "../design/ui";
 import { useAuth } from "../context/AuthContext";
+import { useUser } from "../context/UserContext";
+import { messageOf, realPhoto, useApi } from "../lib/api";
+import { useMe } from "../lib/me";
+import type { UserInfo } from "../lib/types";
 
-type User = {
-  id: number;
-  name: string;
-  email: string;
-  profile_img_url: string;
-  paths_count: number;
-  teams_count: number;
-};
+type FieldName = "image" | "name" | "email" | "pwd";
 
 export default function ProfilePage() {
-  const [user, setUser] = useState<User | null>(null);
-  const { token } = useAuth();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    fetch(`${API_BASE_URL}/db/getUserInfo`, {
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    })
-      .then((res) => res.json())
-      .then(setUser)
-      .catch(console.error);
-  }, []);
+  const { logout } = useAuth();
+  const { garmin_connected } = useUser();
+  const { ask } = useFeedback();
+  const me = useMe();
+  const [edit, setEdit] = useState<FieldName | null>(null);
+  const u = me.data;
+  const leave = async () => {
+    if (!(await ask({ title: "Esci dall'app?", action: "Esci" }))) return;
+    logout();
+    navigate("/");
+  };
+  const row = (label: string, value: string, field: FieldName) => <button onClick={() => setEdit(field)}><span>{value}<small>{label}</small></span><ChevronRight size={18} /></button>;
 
   return (
-    <div className="min-h-screen pb-8">
-      <Navbar />
-      <div className="px-4 pt-8 max-w-sm mx-auto">
-        <h1 className="text-indaco text-2xl font-bold drop-shadow mb-6">
-          Il tuo profilo
-        </h1>
-
-        {user && (
-          <div className="glass rounded-2xl p-5 space-y-4">
-
-            {/* Avatar + nome */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <img
-                  src={
-                    user.profile_img_url.startsWith("profiles/")
-                      ? `${API_BASE_URL}/uploads/${user.profile_img_url}`
-                      : user.profile_img_url
-                  }
-                  alt="Profile"
-                  className="w-14 h-14 rounded-full object-cover border-2 border-white/30 shadow"
-                />
-                <span className="text-white font-semibold">{user.name}</span>
-              </div>
-              <button
-                onClick={() => navigate("/edit-profile?field=image")}
-                className="text-white/50 hover:text-accent transition"
-              >
-                <Pencil size={17} />
-              </button>
-            </div>
-
-            <div className="border-t border-white/10" />
-
-            {/* Campi */}
-            {[
-              { label: "Email", value: user.email, field: "email" },
-              { label: "Nome", value: user.name, field: "name" },
-              { label: "Password", value: "••••••••", field: "pwd" },
-            ].map(({ label, value, field }) => (
-              <div key={field} className="flex justify-between items-center">
-                <div>
-                  <div className="text-white/50 text-xs">{label}</div>
-                  <div className="text-white text-sm">{value}</div>
-                </div>
-                <button
-                  onClick={() => navigate(`/edit-profile?field=${field}`)}
-                  className="text-white/50 hover:text-accent transition"
-                >
-                  <Pencil size={17} />
-                </button>
-              </div>
-            ))}
-
-            <div className="border-t border-white/10" />
-
-            {/* Stats */}
-            <div className="grid grid-cols-2 text-center">
-              <div>
-                <div className="text-white/50 text-xs">Percorsi</div>
-                <div className="text-white font-bold text-lg">{user.paths_count}</div>
-              </div>
-              <div>
-                <div className="text-white/50 text-xs">Team</div>
-                <div className="text-white font-bold text-lg">{user.teams_count}</div>
-              </div>
-            </div>
-
+    <>
+      <Screen
+        height="330px"
+        art={<SmallScene light="mattina" ids={u ? [u.id] : []} />}
+        bar={<BackButton to="/home" />}
+        head={u && (
+          <div className="r-head flex items-center gap-4">
+            <button className="relative shrink-0 rounded-full" aria-label="Cambia foto" onClick={() => setEdit("image")}><Face id={u.id} photo={u.profile_img_url} size={92} /><span className="absolute -right-1 -bottom-1 w-9 h-9 rounded-full bg-white text-black grid place-items-center"><Camera size={18} /></span></button>
+            <h1 className="r-title min-w-0">{u.name}</h1>
           </div>
         )}
-      </div>
-    </div>
+      >
+        {me.error && !u ? <Failure text={me.error} retry={me.reload} /> : !u ? <Loading /> : (
+          <>
+            <section><div className="r-stats"><div><b>{u.teams_count}</b><span>{u.teams_count === 1 ? "squadra" : "squadre"}</span></div><div><b>{u.paths_count}</b><span>{u.paths_count === 1 ? "percorso" : "percorsi"}</span></div></div></section>
+            <section className="r-group">{row("Nome", u.name, "name")}{row("Email", u.email, "email")}{row("Password", "••••••••", "pwd")}</section>
+            <section className="r-group">
+              <Link to="/garmin-connect"><span>Garmin<small>{garmin_connected ? "Collegato" : "Non collegato"}</small></span><ChevronRight size={18} /></Link>
+            </section>
+            <section className="r-group">
+              <a href="/privacy.html"><span>Privacy</span><ChevronRight size={18} /></a>
+              <a href="/terms.html"><span>Termini</span><ChevronRight size={18} /></a>
+            </section>
+            <section><button className="r-btn danger wide" onClick={leave}><LogOut />Esci</button></section>
+          </>
+        )}
+      </Screen>
+      {edit && u && <EditField field={edit} user={u} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); me.reload(); }} />}
+    </>
+  );
+}
+
+function EditField({ field, user, onClose, onSaved }: { field: FieldName; user: UserInfo; onClose: () => void; onSaved: () => void }) {
+  const api = useApi();
+  const { say } = useFeedback();
+  const { nickname, profile_img_url, garmin_connected, setUserData } = useUser();
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const get = (k: string) => String(new FormData(e.currentTarget).get(k) ?? "").trim();
+    const put = (path: string, json: unknown) => api(`/handle_profile/${path}`, { method: "PUT", json });
+    const values = { name: get("name"), email: get("email"), old: get("old"), new: get("new") };
+    setError(null);
+    if (field === "image" && !file) return setError("Scegli una foto.");
+    setBusy(true);
+    try {
+      if (field === "name") { await put("update_name", { name: values.name }); setUserData(values.name, profile_img_url, garmin_connected); }
+      if (field === "email") await put("update_email", { email: values.email });
+      if (field === "pwd") await put("update_password", { old_password: values.old, new_password: values.new });
+      if (field === "image") {
+        const body = new FormData();
+        body.append("file", file!);
+        const { filename } = await api<{ filename: string }>("/handle_profile/upload_image", { method: "POST", body });
+        await put("update_image", { profile_img_url: filename });
+        setUserData(nickname ?? "", filename, garmin_connected);
+      }
+      say("Salvato");
+      onSaved();
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  };
+
+  const FORMS: Record<FieldName, [string, ReactNode]> = {
+    name: ["Il tuo nome", <Field label="Nome"><input name="name" required maxLength={40} autoComplete="nickname" defaultValue={user.name} /></Field>],
+    email: ["La tua email", <Field label="Email"><input name="email" type="email" required autoComplete="email" defaultValue={user.email} /></Field>],
+    pwd: ["Password", <><Field label="Password attuale"><input name="old" type="password" required autoComplete="current-password" /></Field><Field label="Password nuova"><input name="new" type="password" required autoComplete="new-password" /></Field></>],
+    image: ["La tua foto", <FileField round label="Scegli una foto" hint="Prende il posto del personaggio" accept="image/*" file={file} onPick={setFile} current={realPhoto(user.profile_img_url)} />],
+  };
+  return (
+    <Modal title={FORMS[field][0]} onClose={onClose}>
+      <form className="r-form" onSubmit={save}>
+        {FORMS[field][1]}
+        {error && <p className="r-err" role="alert">{error}</p>}
+        <button className="r-btn wide" disabled={busy}>{busy ? "Salvo" : "Salva"}</button>
+      </form>
+    </Modal>
   );
 }

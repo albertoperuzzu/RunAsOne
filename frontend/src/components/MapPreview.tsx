@@ -1,27 +1,23 @@
+import { useEffect, useMemo } from "react";
 import { MapContainer, TileLayer, Polyline, useMap } from "react-leaflet";
 import polyline from "@mapbox/polyline";
-import type { LatLngBoundsExpression } from "leaflet";
 
-type Props = {
-  encodedPolyline: string;
-};
+type Point = [number, number];
 
-function FitBounds({ positions }: { positions: [number, number][] }) {
+function FitBounds({ positions }: { positions: Point[] }) {
   const map = useMap();
-  if (positions.length > 0) {
-    const bounds: LatLngBoundsExpression = positions as LatLngBoundsExpression;
-    map.fitBounds(bounds, { padding: [10, 10] });
-  }
+  useEffect(() => {
+    if (positions.length > 1) map.fitBounds(positions, { padding: [22, 22] });
+  }, [map, positions]);
   return null;
 }
 
-export default function MapPreview({ encodedPolyline }: Props) {
-  const positions = polyline.decode(encodedPolyline).map(([lat, lng]) => [lat, lng]);
-  const center = positions[Math.floor(positions.length / 2)] || [0, 0];
-
+export default function MapPreview({ encodedPolyline }: { encodedPolyline: string }) {
+  const positions = useMemo(() => polyline.decode(encodedPolyline) as Point[], [encodedPolyline]);
+  if (!positions.length) return null;
   return (
     <MapContainer
-      center={center as [number, number]}
+      center={positions[Math.floor(positions.length / 2)]}
       zoom={12}
       scrollWheelZoom={false}
       dragging={false}
@@ -29,20 +25,12 @@ export default function MapPreview({ encodedPolyline }: Props) {
       doubleClickZoom={false}
       touchZoom={false}
       keyboard={false}
-      style={{
-        height: "200px",
-        width: "100%",
-        borderRadius: "12px",
-        filter: "brightness(0.8)",
-        pointerEvents: "none"
-      }}
+      style={{ height: 220, width: "100%", borderRadius: 24, pointerEvents: "none" }}
     >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <Polyline positions={positions as [number, number][]} color="blue" weight={4} />
-      <FitBounds positions={positions as [number, number][]} />
+      <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+      <Polyline positions={positions} pathOptions={{ color: "#ffffff", weight: 9 }} />
+      <Polyline positions={positions} pathOptions={{ color: "#ff4b2b", weight: 5 }} />
+      <FitBounds positions={positions} />
     </MapContainer>
   );
 }

@@ -1,166 +1,84 @@
-import { useEffect, useRef, useState } from "react";
+import { useState, type FormEvent } from "react";
+import { Plus } from "lucide-react";
 import Navbar from "../components/Navbar";
 import PathCard from "../components/PathCard";
-import type { PathData } from "../components/PathCard";
-import { Upload, ChevronDown, ChevronUp } from "lucide-react";
-import API_BASE_URL from "../config";
-import { useAuth } from "../context/AuthContext";
+import PathSheet from "../components/PathSheet";
+import { RouteView } from "../design/Route";
+import { useFeedback } from "../design/Feedback";
+import { Empty, Failure, Field, FileField, Loading, Logo, Modal, Screen, SmallScene } from "../design/ui";
+import { messageOf, useApi, useLoad } from "../lib/api";
+import { km, metres } from "../lib/format";
+import { useSquad } from "../lib/me";
+import type { PathData } from "../lib/types";
 
 export default function PathsPage() {
-  const { token } = useAuth();
-  const [paths, setPaths] = useState<PathData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [formOpen, setFormOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [gpxFile, setGpxFile] = useState<File | null>(null);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const photoRef = useRef<HTMLInputElement>(null);
-  const gpxRef = useRef<HTMLInputElement>(null);
-
-  const fetchPaths = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/paths/`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error();
-      setPaths(await res.json());
-    } catch {
-      setError("Errore nel caricamento dei percorsi.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchPaths(); }, []);
-
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!gpxFile || !name.trim()) {
-      setError("Inserisci un nome e seleziona un file GPX.");
-      return;
-    }
-    setError(null);
-    setUploading(true);
-    try {
-      const form = new FormData();
-      form.append("name", name.trim());
-      form.append("gpx_file", gpxFile);
-      if (photo) form.append("photo", photo);
-
-      const res = await fetch(`${API_BASE_URL}/paths/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
-      });
-      if (!res.ok) throw new Error();
-      const created: PathData = await res.json();
-      setPaths((prev) => [created, ...prev]);
-      setName("");
-      setGpxFile(null);
-      setPhoto(null);
-      if (gpxRef.current) gpxRef.current.value = "";
-      if (photoRef.current) photoRef.current.value = "";
-      setFormOpen(false);
-    } catch {
-      setError("Errore durante il caricamento del percorso.");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    try {
-      await fetch(`${API_BASE_URL}/paths/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setPaths((prev) => prev.filter((p) => p.id !== id));
-    } catch {
-      setError("Errore durante l'eliminazione.");
-    }
-  };
+  const list = useLoad<PathData[]>("/paths/");
+  const squad = useSquad();
+  const [open, setOpen] = useState<PathData | null>(null);
+  const [adding, setAdding] = useState(false);
+  const paths = [...(list.data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const hero = paths.find((p) => p.summary_polyline);
+  const total = paths.reduce((s, p) => s + (p.distance ?? 0), 0) / 1000, climb = paths.reduce((s, p) => s + (p.elevation_gain ?? 0), 0);
 
   return (
-    <div className="min-h-screen pb-8">
-      <Navbar />
-      <div className="px-4 pt-8 max-w-xl mx-auto">
-        <h1 className="text-indaco text-2xl font-bold drop-shadow mb-5">I tuoi percorsi</h1>
-
-        {/* ── Upload form ── */}
-        <div className="glass rounded-xl mb-6 overflow-hidden">
-          <button
-            className="w-full flex items-center justify-between px-4 py-3 text-white font-semibold text-sm"
-            onClick={() => setFormOpen((o) => !o)}
-          >
-            <span className="flex items-center gap-2">
-              <Upload size={16} />
-              Carica percorso
-            </span>
-            {formOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-
-          {formOpen && (
-            <form onSubmit={handleUpload} className="px-4 pb-4 space-y-3 border-t border-white/10 pt-3">
-              <input
-                className="glass-input w-full"
-                placeholder="Nome percorso"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <div>
-                <p className="text-white/50 text-xs mb-1">File GPX *</p>
-                <input
-                  ref={gpxRef}
-                  className="glass-input w-full"
-                  type="file"
-                  accept=".gpx"
-                  onChange={(e) => setGpxFile(e.target.files?.[0] ?? null)}
-                />
-              </div>
-              <div>
-                <p className="text-white/50 text-xs mb-1">Foto copertina (opzionale)</p>
-                <input
-                  ref={photoRef}
-                  className="glass-input w-full"
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-                />
-              </div>
-              {error && <p className="text-accent text-sm">{error}</p>}
-              <button
-                type="submit"
-                disabled={uploading}
-                className="btn-gradient w-full py-2 rounded-lg text-sm font-semibold"
-              >
-                {uploading ? "Caricamento…" : "Carica"}
-              </button>
-            </form>
-          )}
-        </div>
-
-        {error && !formOpen && <p className="text-accent text-sm mb-4">{error}</p>}
-
-        {/* ── Lista percorsi ── */}
-        {loading ? (
-          <p className="text-indaco/70 text-center">Caricamento...</p>
-        ) : paths.length === 0 ? (
-          <p className="text-white/40 text-center text-sm mt-8">
-            Nessun percorso caricato. Carica il tuo primo GPX!
-          </p>
+    <>
+      <Screen
+        height="330px"
+        art={hero ? <div className="r-hero-art" style={{ background: "radial-gradient(120% 120% at 70% 0,var(--sea),var(--deep) 75%)", padding: "104px 0 40px" }}><RouteView encoded={hero.summary_polyline!} /></div> : <SmallScene light="alba" ids={squad} />}
+        bar={<><Logo /><button className="r-glass" aria-label="Carica percorso" onClick={() => setAdding(true)}><Plus /></button></>}
+        head={<div className="r-head !pointer-events-none"><h1 className="r-title">Percorsi</h1></div>}
+      >
+        {list.error && !list.data ? <Failure text={list.error} retry={list.reload} /> : !list.data ? <Loading /> : paths.length === 0 ? (
+          <Empty title="La tua prima traccia" text="Carica un file GPX: diventa un percorso in 3D da usare nelle uscite."><button className="r-btn small" onClick={() => setAdding(true)}>Carica GPX</button></Empty>
         ) : (
-          <ul className="space-y-4">
-            {paths.map((path) => (
-              <li key={path.id}>
-                <PathCard path={path} onDelete={() => handleDelete(path.id)} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <section><div className="r-stats"><div><b>{paths.length}</b><span>{paths.length === 1 ? "percorso" : "percorsi"}</span></div><div><b>{km(total, 0)} km</b><span>in tutto</span></div><div><b>{metres(climb)}</b><span>salita</span></div></div></section>
+            <section className="r-list">{paths.map((p, i) => <PathCard key={p.id} path={p} i={i} onOpen={() => setOpen(p)} />)}</section>
+          </>
         )}
-      </div>
-    </div>
+      </Screen>
+      <Navbar />
+      {open && <PathSheet path={open} onClose={() => setOpen(null)} onDeleted={() => { setOpen(null); list.setData(paths.filter((p) => p.id !== open.id)); }} />}
+      {adding && <PathForm onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); list.setData([p, ...paths]); setOpen(p); }} />}
+    </>
+  );
+}
+
+function PathForm({ onClose, onSaved }: { onClose: () => void; onSaved: (p: PathData) => void }) {
+  const api = useApi();
+  const { say } = useFeedback();
+  const [name, setName] = useState("");
+  const [gpx, setGpx] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!gpx || !name.trim()) return setError("Servono un nome e un file GPX.");
+    setBusy(true);
+    setError(null);
+    const body = new FormData();
+    body.append("name", name.trim());
+    body.append("gpx_file", gpx);
+    if (photo) body.append("photo", photo);
+    try {
+      const p = await api<PathData>("/paths/upload", { method: "POST", body });
+      say("Percorso caricato");
+      onSaved(p);
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Nuovo percorso" onClose={onClose}>
+      <form className="r-form" onSubmit={save}>
+        <FileField label="File GPX" hint="Da Garmin, Komoot, Strava" accept=".gpx" file={gpx} onPick={(f) => { setGpx(f); if (f && !name) setName(f.name.replace(/\.gpx$/i, "").replace(/[_-]+/g, " ")); }} />
+        <Field label="Nome"><input maxLength={60} placeholder="Anello dei Navigli" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <FileField label="Foto (facoltativa)" hint="Una foto del percorso" accept="image/*" file={photo} onPick={setPhoto} />
+        {error && <p className="r-err" role="alert">{error}</p>}
+        <button className="r-btn wide" disabled={busy}>{busy ? "Carico" : "Carica percorso"}</button>
+      </form>
+    </Modal>
   );
 }

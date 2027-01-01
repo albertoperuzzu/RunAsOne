@@ -1,142 +1,71 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import API_BASE_URL from "../config";
+import { useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Plus } from "lucide-react";
+import EventForm from "../components/EventForm";
+import EventTicket from "../components/EventTicket";
 import Navbar from "../components/Navbar";
-import Footer from "../components/Footer";
-import { MapPin, Clock, CalendarIcon } from "lucide-react";
+import { skyGradient } from "../design/scene";
+import { Empty, Failure, Loading, Logo, Screen, SmallScene } from "../design/ui";
+import { useLoad } from "../lib/api";
+import { addDays, capital, day, dayName, isoDay, lightFor, monday } from "../lib/format";
+import { useSquad, useTeams } from "../lib/me";
+import type { CalendarEvent } from "../lib/types";
 
-type CalendarEvent = {
-  id: number;
-  team_id: number;
-  team_name: string;
-  name: string;
-  date: string;
-  hour: string;
-  description: string;
-  start_place: string;
-  end_place: string | null;
-  event_type: string | null;
-  distance_km: number | null;
-  event_img_url: string | null;
-};
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
-}
-
-function formatHour(hourStr: string): string {
-  return hourStr.slice(0, 5);
-}
-
-function resolveEventImg(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith("http")) return url;
-  return `${API_BASE_URL}/uploads/${url}`;
-}
+const WEEKS = 5;
 
 export default function CalendarPage() {
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { token } = useAuth();
   const navigate = useNavigate();
+  const [query, setQuery] = useSearchParams();
+  const calendar = useLoad<CalendarEvent[]>("/db/calendar");
+  const teams = useTeams().data;
+  const [creating, setCreating] = useState(query.get("nuova") === "1");
+  const squad = useSquad(calendar.data?.[0]?.team_id);
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const e of calendar.data ?? []) map.set(e.date, [...(map.get(e.date) ?? []), e]);
+    return [...map].sort(([a], [b]) => a.localeCompare(b));
+  }, [calendar.data]);
 
-  useEffect(() => {
-    if (!token) return;
-    fetch(`${API_BASE_URL}/db/calendar`, {
-      credentials: "include",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => r.json())
-      .then((data: CalendarEvent[]) => {
-        setEvents(data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [token]);
-
-  // Raggruppa per data
-  const grouped = events.reduce<Record<string, CalendarEvent[]>>((acc, ev) => {
-    if (!acc[ev.date]) acc[ev.date] = [];
-    acc[ev.date].push(ev);
-    return acc;
-  }, {});
-  const dates = Object.keys(grouped).sort();
+  const first = calendar.data?.[0], today = isoDay(new Date()), start = monday(new Date());
+  const days = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(start, i));
+  const months = [...new Set([days[0], days[days.length - 1]].map((d) => d.toLocaleDateString("it-IT", { month: "long" })))].join(" e ");
+  const close = () => { setCreating(false); setQuery({}, { replace: true }); };
+  const add = () => (teams?.length ? setCreating(true) : navigate("/teams"));
+  let i = 0;
 
   return (
-    <div className="min-h-screen text-white">
-      <Navbar />
-      <div className="max-w-lg mx-auto px-4 pt-20 pb-24">
-        <h1 className="text-indaco text-2xl font-bold drop-shadow mb-5">Calendario</h1>
-
-        {loading ? (
-          <p className="text-white/50 text-sm text-center mt-10">Caricamento...</p>
-        ) : dates.length === 0 ? (
-          <div className="glass rounded-xl p-8 text-center">
-            <p className="text-white/50 text-sm">Nessun evento in programma</p>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {dates.map((date) => (
-              <div key={date}>
-                <p className="text-xs font-semibold text-indaco/80 uppercase tracking-wide mb-2 capitalize">
-                  {formatDate(date)}
-                </p>
-                <div className="space-y-2">
-                  {grouped[date].map((ev) => {
-                    const imgUrl = resolveEventImg(ev.event_img_url);
-                    return (
-                      <button
-                        key={ev.id}
-                        onClick={() => navigate(`/teams/${ev.team_id}`)}
-                        className="w-full text-left glass rounded-xl overflow-hidden transition active:opacity-70"
-                      >
-                        {imgUrl && (
-                          <img
-                            src={imgUrl}
-                            alt={ev.name}
-                            className="w-full h-28 object-cover"
-                          />
-                        )}
-                        <div className="p-4 flex items-start gap-3">
-                          {!imgUrl && (
-                            <div className="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0">
-                              <CalendarIcon size={18} className="text-white/30" />
-                            </div>
-                          )}
-                          <div className="flex-1 min-w-0">
-                            <p className="text-white font-semibold text-sm leading-snug truncate">
-                              {ev.name}
-                            </p>
-                            <p className="text-white text-xs mt-0.5">{ev.team_name}</p>
-                            <div className="flex items-center gap-3 mt-1.5 text-white/50 text-xs">
-                              <span className="flex items-center gap-1">
-                                <Clock size={11} />
-                                {formatHour(ev.hour)}
-                              </span>
-                              <span className="flex items-center gap-1 truncate">
-                                <MapPin size={11} className="shrink-0" />
-                                <span className="truncate">{ev.start_place}</span>
-                              </span>
-                            </div>
-                          </div>
-                          {ev.distance_km && (
-                            <span className="text-white/60 text-xs whitespace-nowrap shrink-0">
-                              {ev.distance_km} km
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+    <>
+      <Screen
+        height="300px"
+        art={<SmallScene light={first ? lightFor(first.date, first.hour) : "mattina"} ids={squad} />}
+        bar={<><Logo /><button className="r-glass" aria-label="Nuova uscita" onClick={add}><Plus /></button></>}
+        head={<div className="r-head"><h1 className="r-title">Calendario</h1></div>}
+      >
+        {calendar.error ? <Failure text={calendar.error} retry={calendar.reload} /> : calendar.loading ? <Loading rows={4} /> : (
+          <>
+            <section>
+              <h2 className="mb-3">{capital(months)}</h2>
+              <div className="r-cal">
+                {["L", "M", "M", "G", "V", "S", "D"].map((l, n) => <span key={n} aria-hidden="true">{l}</span>)}
+                {days.map((d) => {
+                  const iso = isoDay(d), events = byDay.find(([k]) => k === iso)?.[1], now = iso === today ? "today" : "";
+                  if (!events) return <i key={iso} className={now} style={iso > today ? { opacity: 0.75 } : undefined}>{d.getDate()}</i>;
+                  return <button key={iso} className={now} style={{ background: skyGradient(lightFor(iso, events[0].hour)) }} aria-label={`${dayName(d)}, ${events.map((e) => e.name).join(", ")}`} onClick={() => document.getElementById(`d-${iso}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>{d.getDate()}</button>;
+                })}
               </div>
+            </section>
+            {byDay.length === 0 && <section><Empty title="Strada libera" text={teams?.length ? "Nessuna uscita in programma. Lancia tu la prossima." : "Per organizzare uscite serve una squadra."}><button className="r-btn small" onClick={add}>{teams?.length ? "Crea uscita" : "Crea una squadra"}</button></Empty></section>}
+            {byDay.map(([date, events]) => (
+              <section key={date} id={`d-${date}`}>
+                <h2 className="mb-3">{dayName(day(date))}</h2>
+                <div className="r-list">{events.map((e) => <EventTicket key={e.id} event={e} teamId={e.team_id} team={e.team_name} i={i++} />)}</div>
+              </section>
             ))}
-          </div>
+          </>
         )}
-      </div>
-      <Footer />
-    </div>
+      </Screen>
+      <Navbar />
+      {creating && teams && teams.length > 0 && <EventForm teams={teams} onClose={close} onSaved={() => { close(); calendar.reload(); }} />}
+    </>
   );
 }
