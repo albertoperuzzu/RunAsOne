@@ -1,89 +1,71 @@
-from fastapi import APIRouter, HTTPException, Depends
+"""Attività Strava lette in diretta e restituite solo al proprietario.
+
+Non salvarle in Activity: team e classifiche leggono da lì, e la policy di Strava
+vieta sia di mostrarle ad altri utenti sia di archiviarle.
+"""
+import os
+
 import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlmodel import Session
+
+from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.models import User
-from app.db_utils import save_activities
-import gpxpy
-import gpxpy.gpx
-from fastapi.responses import StreamingResponse
-from sqlmodel import Session
-from app.auth_helpers import get_current_user
-from app.strava_auth import get_valid_strava_token
+from app.strava_auth import TIMEOUT, drop_connection, get_valid_connection
 
 router = APIRouter()
 
+# Strava cambia indirizzo base entro il 1 giugno 2027: basta impostare la variabile.
+API_BASE = os.getenv("STRAVA_API_BASE") or "https://www.strava.com/api/v3"
+SPORT_TYPES = {"Run", "TrailRun", "Hike", "MountainBikeRide"}  # come per Garmin
+PER_PAGE = 30
 
-@router.get("/syncActivities")
-async def sync_activities(
+
+def _to_activity(a: dict) -> dict:
+    return {
+        "id": a["id"],
+        "name": a.get("name") or "Attività",
+        "sport_type": a.get("sport_type"),
+        "date": a.get("start_date_local"),
+        "distance": a.get("distance") or 0,           # metri
+        "elevation": a.get("total_elevation_gain"),   # metri
+        "duration": a.get("moving_time"),             # secondi
+        "avg_hr": a.get("average_heartrate"),
+        "summary_polyline": (a.get("map") or {}).get("summary_polyline") or None,
+        "device_name": a.get("device_name"),
+        "url": f"https://www.strava.com/activities/{a['id']}",
+    }
+
+
+@router.get("/activities")
+def list_activities(
+    response: Response,
+    page: int = Query(default=1, ge=1),
     db: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    access_token = get_valid_strava_token(current_user, db)
-    user_id = current_user.id
-    if not access_token:
-        raise HTTPException(status_code=401, detail="User not connected to Strava")
-
+    conn = get_valid_connection(current_user, db)
     try:
-        async with httpx.AsyncClient() as client:
-            res = await client.get(
-                "https://www.strava.com/api/v3/athlete/activities",
-                headers={"Authorization": f"Bearer {access_token}"}
-            )
-            activities = res.json()
-            filtered = [a for a in activities if a.get("type") in ["Run", "Hike"]]
-            save_activities(filtered, user_id=user_id, db=db)
-            return {"message": "Attività sincronizzate con Strava."}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail="Errore durante la sincronizzazione con Strava")
-
-
-
-@router.get("/{activity_id}/export_gpx")
-async def export_gpx(
-        activity_id: int, 
-        db: Session = Depends(get_session),
-        current_user: User = Depends(get_current_user)
-    ):
-    access_token = get_valid_strava_token(current_user, db)
-    if not access_token:
-        raise HTTPException(status_code=401, detail="User not authenticated")
-
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"https://www.strava.com/api/v3/activities/{activity_id}/streams",
-            headers={"Authorization": f"Bearer {access_token}"},
-            params={"keys": "latlng,time,altitude", "key_by_type": "true"}
+        res = httpx.get(
+            f"{API_BASE}/athlete/activities",
+            headers={"Authorization": f"Bearer {conn.access_token}"},
+            params={"page": page, "per_page": PER_PAGE},
+            timeout=TIMEOUT,
         )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Strava non risponde. Riprova più tardi.")
 
-        data = response.json()
+    if res.status_code == 401:
+        drop_connection(conn, db)
+    if res.status_code == 429:
+        raise HTTPException(status_code=429, detail="Limite di richieste Strava raggiunto. Riprova tra 15 minuti.")
+    if res.status_code != 200:
+        raise HTTPException(status_code=502, detail="Errore nella lettura delle attività da Strava.")
 
-        if "latlng" not in data:
-            raise HTTPException(status_code=404, detail="No GPS data found for this activity")
-
-        latlng_stream = data["latlng"]["data"]
-        time_stream = data.get("time", {}).get("data", [])
-        alt_stream = data.get("altitude", {}).get("data", [])
-
-        gpx = gpxpy.gpx.GPX()
-        gpx_track = gpxpy.gpx.GPXTrack()
-        gpx.tracks.append(gpx_track)
-        gpx_segment = gpxpy.gpx.GPXTrackSegment()
-        gpx_track.segments.append(gpx_segment)
-
-        for i, point in enumerate(latlng_stream):
-            lat, lon = point
-            elevation = alt_stream[i] if i < len(alt_stream) else None
-            timestamp = time_stream[i] if i < len(time_stream) else None
-            gpx_segment.points.append(gpxpy.gpx.GPXTrackPoint(
-                latitude=lat,
-                longitude=lon,
-                elevation=elevation,
-            ))
-
-        gpx_bytes = gpx.to_xml().encode("utf-8")
-
-        return StreamingResponse(
-            content=iter([gpx_bytes]),
-            media_type="application/gpx+xml",
-            headers={"Content-Disposition": f"attachment; filename=activity_{activity_id}.gpx"}
-        )
+    batch = res.json()
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "activities": [_to_activity(a) for a in batch if a.get("sport_type") in SPORT_TYPES],
+        "has_more": len(batch) == PER_PAGE,
+    }

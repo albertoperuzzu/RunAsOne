@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlmodel import Session, select, col
-from app.models import UserPath, UserTeamLink, User
+from sqlmodel import Session, select, col, update
+from app.models import TeamEvent, UserPath, UserTeamLink, User
 from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.cloudinary_utils import is_production, upload_media
@@ -156,5 +156,7 @@ def delete_path(
     path = db.get(UserPath, path_id)
     if not path or path.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Percorso non trovato")
+    # Gli eventi che usano il percorso restano, ma senza percorso collegato
+    db.exec(update(TeamEvent).where(TeamEvent.path_id == path_id).values(path_id=None))
     db.delete(path)
     db.commit()
