@@ -5,7 +5,7 @@ export type LatLng = [number, number];
 
 function Fit({ route }: { route: LatLng[] }) {
   const map = useMap();
-  useEffect(() => { map.fitBounds(route, { padding: [20, 20] }); }, [map, route]);
+  useEffect(() => { map.fitBounds(route, { padding: [20, 20], animate: false }); }, [map, route]);
   return null;
 }
 
@@ -17,7 +17,7 @@ export default function RouteMap({ route, marker, highlight }: {
 }) {
   const ring = { color: "#fff", weight: 2, fillOpacity: 1 };
   return (
-    <MapContainer className="an-map" center={route[0]} zoom={13}>
+    <MapContainer className="an-map" center={route[0]} zoom={13} zoomAnimation={false}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

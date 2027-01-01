@@ -1,23 +1,11 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { niceTicks } from "./aggregate";
-import { useSeen } from "./motion";
+import { useSeen, useWidth } from "./motion";
 import type { Series } from "./types";
 
 const M = { top: 10, right: 14, bottom: 24, left: 52 };
 
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
-
-function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
+export function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
   const style = x > width / 2 ? { right: width - x + 12, top: 8 } : { left: x + 12, top: 8 };
   return <div className="an-tip" style={style}>{children}</div>;
 }

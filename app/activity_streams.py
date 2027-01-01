@@ -47,6 +47,8 @@ class ActivityStream(SQLModel, table=True):
     duration_s: Optional[float] = Field(default=None)
     avg_hr: Optional[float] = Field(default=None)
     max_hr: Optional[float] = Field(default=None)
+    avg_power: Optional[float] = Field(default=None)
+    avg_cadence: Optional[float] = Field(default=None)
     fetched_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -95,13 +97,19 @@ def save_streams(db: Session, activity: Activity, source: str, streams: Streams)
     """Salva (o sostituisce) le serie di un'attività già presente nel DB."""
     data = normalize_streams(streams)
     hr = data.get("heart_rate")
+
+    def average(key):
+        return time_weighted_mean(data["time_s"], data[key]) if data.get(key) else None
+
     activity_id = activity.id
     values = dict(
         source=source,
         data=data,
         duration_s=data["time_s"][-1] - data["time_s"][0],
-        avg_hr=time_weighted_mean(data["time_s"], hr) if hr else None,
+        avg_hr=average("heart_rate"),
         max_hr=max((v for v in hr if v is not None), default=None) if hr else None,
+        avg_power=average("power_w"),
+        avg_cadence=average("cadence_spm"),
         fetched_at=datetime.utcnow(),
     )
     row = db.get(ActivityStream, activity_id) or ActivityStream(activity_id=activity_id, source=source, data=data)

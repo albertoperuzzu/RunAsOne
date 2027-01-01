@@ -18,6 +18,19 @@ export function useSeen<T extends Element>() {
   return { ref, seen };
 }
 
+/** Larghezza disponibile, per disegnare i grafici a misura. */
+export function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
 /** Numero che sale fino al valore; quando il valore cambia riparte da quello mostrato. */
 export function useCount(target: number, ms = 1300) {
   const [value, setValue] = useState(() => (calm() ? target : 0));

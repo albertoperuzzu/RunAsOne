@@ -11,6 +11,8 @@ export type ActivitySummary = {
   avg_speed_mps: number | null;
   avg_hr: number | null;
   max_hr: number | null;
+  avg_power: number | null;
+  avg_cadence: number | null;
   source: string | null;
   has_streams: boolean;
 };

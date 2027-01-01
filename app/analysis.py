@@ -38,7 +38,9 @@ def category(activity_type: Optional[str]) -> str:
     return "other"
 
 
-def summarize(activity: Activity, duration_s=None, avg_hr=None, max_hr=None, has_streams=False) -> dict:
+def summarize(
+    activity: Activity, duration_s=None, avg_hr=None, max_hr=None, avg_power=None, avg_cadence=None, has_streams=False,
+) -> dict:
     distance = activity.distance or 0
     # Durata: colonna dedicata se esiste, poi serie, poi distanza / velocità media
     duration = getattr(activity, "duration", None) or duration_s
@@ -55,6 +57,8 @@ def summarize(activity: Activity, duration_s=None, avg_hr=None, max_hr=None, has
         "avg_speed_mps": activity.avg_speed or (distance / duration if duration and distance else None),
         "avg_hr": getattr(activity, "avg_hr", None) or avg_hr,
         "max_hr": getattr(activity, "max_hr", None) or max_hr,
+        "avg_power": avg_power,
+        "avg_cadence": avg_cadence,
         "source": activity_source(activity),
         "has_streams": has_streams,
     }
@@ -164,15 +168,15 @@ def list_activities(db: Session = Depends(get_session), current_user: User = Dep
     rows = db.exec(
         select(
             Activity, ActivityStream.activity_id, ActivityStream.duration_s,
-            ActivityStream.avg_hr, ActivityStream.max_hr,
+            ActivityStream.avg_hr, ActivityStream.max_hr, ActivityStream.avg_power, ActivityStream.avg_cadence,
         )
         .join(ActivityStream, ActivityStream.activity_id == Activity.id, isouter=True)
         .where(Activity.user_id == current_user.id)
         .order_by(Activity.date)
     ).all()
     return [
-        summarize(act, duration, avg_hr, max_hr, stream_id is not None)
-        for act, stream_id, duration, avg_hr, max_hr in rows
+        summarize(act, *measures, has_streams=stream_id is not None)
+        for act, stream_id, *measures in rows
     ]
 
 
@@ -227,10 +231,8 @@ def activity_detail(
         )
     result["activity"] = summarize(
         activity,
-        row.duration_s if row else None,
-        row.avg_hr if row else None,
-        row.max_hr if row else None,
-        row is not None,
+        *((row.duration_s, row.avg_hr, row.max_hr, row.avg_power, row.avg_cadence) if row else ()),
+        has_streams=row is not None,
     )
     result["polyline"] = activity.summary_polyline
     return result

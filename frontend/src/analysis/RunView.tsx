@@ -1,48 +1,51 @@
-import { useMemo, useState, type CSSProperties } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import polyline from "@mapbox/polyline";
-import { ArrowUpRight, ChevronLeft, Footprints, Gauge, HeartPulse, Mountain, RotateCcw, Trophy, Zap } from "lucide-react";
-import RouteMap, { type LatLng } from "../analysis/RouteMap";
-import RouteRelief, { type ReliefPoint } from "../analysis/RouteRelief";
-import { HR_ZONES, niceTicks, smooth, timeInZones } from "../analysis/aggregate";
-import { LineChart, Pills, type Line } from "../analysis/charts";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Footprints, Gauge, HeartPulse, Mountain, RotateCcw, Trophy, Zap } from "lucide-react";
+import RouteMap, { type LatLng } from "./RouteMap";
+import RouteRelief, { type ReliefPoint } from "./RouteRelief";
+import { HR_ZONES, niceTicks, smooth, timeInZones } from "./aggregate";
+import { ColumnChart, LineChart, Pills, type Line } from "./charts";
 import {
   DASH, formatDuration, formatFullDate, formatKm, formatNumber, formatRate, rateFromSpeed, usesSpeed,
-} from "../analysis/format";
-import { lightAt, useCount, useSeen } from "../analysis/motion";
-import type { ActivityDetail, ActivitySummary, Analysis, BestEffort, Note, Power, Series, Split, Streams, Terrain } from "../analysis/types";
-import { useAnalysis } from "../analysis/useAnalysis";
-import "../design/tokens.css";
-import "../analysis/analysis.css";
+} from "./format";
+import LinkChart, { type Question } from "./LinkChart";
+import type { Measure } from "./link";
+import { lightAt, useCount, useSeen } from "./motion";
+import type { ActivityDetail, ActivitySummary, BestEffort, Note, Power, Series, Split, Streams, Terrain } from "./types";
+import { useAnalysis } from "./useAnalysis";
 
 type Span = [number, number]; // metri dall'inizio
 
-export default function ActivityAnalysisPage() {
-  const { id } = useParams();
+export default function RunView({ id, activities }: { id: number; activities: ActivitySummary[] }) {
   const { data, error, retry } = useAnalysis<ActivityDetail>(`/activities/${id}`);
-  if (data) return <Detail key={data.activity.id} detail={data} onRetry={retry} />;
+  const summary = data?.activity ?? activities.find((a) => a.id === id);
+  const index = activities.findIndex((a) => a.id === id);
+  const step = (i: number, label: string, icon: ReactNode) => (activities[i]
+    ? <Link className="an-step" to={`/analysis/${activities[i].id}`} aria-label={label} title={label}>{icon}</Link>
+    : <span className="an-step" aria-disabled="true">{icon}</span>);
   return (
-    <div className="an">
-      <div className="an-hero an-run" data-light={lightAt(new Date())} style={{ minHeight: "100vh" }}>
-        <div className="an-wrap">
-          <Bar />
-          <div style={{ marginTop: "22vh" }} role="status">
-            <h1>{error ? "Qualcosa è andato storto" : "Un attimo"}</h1>
-            <p style={{ margin: "14px 0 22px", fontSize: 18 }}>{error ?? "La prima apertura può richiedere qualche secondo."}</p>
-            {error && <button className="an-glass" onClick={retry}>Riprova</button>}
-          </div>
+    <>
+      <header className="an-top">
+        <div>
+          <h1>{summary?.name ?? "Corsa"}</h1>
+          {summary && <p className="an-mut">{formatFullDate(summary.date)}</p>}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function Bar({ onReplay }: { onReplay?: () => void }) {
-  return (
-    <nav className="an-bar" aria-label="Navigazione">
-      <Link className="an-glass" to="/analysis"><ChevronLeft />Analisi</Link>
-      {onReplay && <button className="an-glass" onClick={onReplay} aria-label="Rivedi l'animazione del percorso" style={{ padding: 0 }}><RotateCcw /></button>}
-    </nav>
+        {index >= 0 && (
+          <nav aria-label="Cambia corsa">
+            {step(index - 1, "Corsa precedente", <ChevronLeft />)}
+            {step(index + 1, "Corsa successiva", <ChevronRight />)}
+          </nav>
+        )}
+      </header>
+      {data ? <Detail detail={data} activities={activities} onRetry={retry} /> : (
+        <div className="an-card" role="status">
+          <h2>{error ? "Qualcosa è andato storto" : "Un attimo"}</h2>
+          <p className="an-mut">{error ?? "La prima apertura può richiedere qualche secondo."}</p>
+          {error && <button className="an-text" style={{ marginTop: 12 }} onClick={retry}>Riprova</button>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -51,7 +54,7 @@ const average = (values?: Series) => {
   return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
 };
 
-function Detail({ detail, onRetry }: { detail: ActivityDetail; onRetry: () => void }) {
+function Detail({ detail, activities, onRetry }: { detail: ActivityDetail; activities: ActivitySummary[]; onRetry: () => void }) {
   const { activity: a, streams, splits, best_efforts: efforts, analysis } = detail;
   const speed = usesSpeed(a.category);
   const [hover, setHover] = useState<number | null>(null);
@@ -79,76 +82,140 @@ function Detail({ detail, onRetry }: { detail: ActivityDetail; onRetry: () => vo
   const highlight = span ? track.filter((p) => p.d >= span[0] && p.d <= span[1]).map((p): LatLng => [p.lat, p.lng]) : null;
   const hasRoute = route.length > 1;
 
+  const improve = analysis?.improve ?? [];
   return (
-    <div className="an">
-      <div className="an-hero an-run" data-light={lightAt(new Date(a.date))}>
-        <div className="an-wrap" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-          <Bar onReplay={hasRoute ? () => setPlay((n) => n + 1) : undefined} />
-          <div className="an-run-grid">
-            <div className="an-lead">
-              <p>{formatFullDate(a.date)}</p>
-              <h1>{a.name}</h1>
-              <p className="an-huge" aria-label={formatKm(a.distance_m, 2)}><b>{formatNumber(km, 1)}</b><small>km</small></p>
-              <dl>
-                <Stat label="Tempo" value={formatDuration(a.duration_s)} />
-                <Stat label={speed ? "Velocità" : "Passo"} value={formatRate(rateFromSpeed(a.avg_speed_mps, speed), speed)} />
-                <Stat label="Dislivello" value={a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m`} />
-                {a.avg_hr != null && <Stat label="Cuore" value={`${formatNumber(a.avg_hr)} bpm`} />}
-                {analysis?.power?.avg != null && <Stat label="Potenza" value={`${formatNumber(analysis.power.avg)} W`} />}
-                {cadence != null && <Stat label="Cadenza" value={formatNumber(cadence)} />}
-              </dl>
-            </div>
-            {hasRoute && (
-              <div className="an-route">
-                <RouteRelief points={track} heat={paint?.heat ?? null} at={at} span={span} play={play} />
-                {paint && (
-                  <div className="an-tools">
-                    <span className="an-scale">{paint.low}<i />{paint.high}</span>
-                    {paints.length > 1 && <Pills className="small glass" label="Colora il percorso per" options={paints} value={paint.id} onChange={setPaintId} />}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+    <div className="an-tiles">
+      {detail.streams_error && (
+        <div className="an-card s12" role="status">
+          <h2>Mancano i dati metro per metro</h2>
+          <p className="an-mut" style={{ margin: "4px 0 10px" }}>{detail.streams_error}</p>
+          <button className="an-text" onClick={onRetry}>Riprova</button>
         </div>
-      </div>
-
-      <main className="an-sheet">
-        <div className="an-wrap an-stack">
-          {detail.streams_error && (
-            <div className="an-card" role="status">
-              <h2>Mancano i dati metro per metro</h2>
-              <p className="an-mut" style={{ margin: "4px 0 14px" }}>{detail.streams_error}</p>
-              <button className="an-text" onClick={onRetry}>Riprova</button>
-            </div>
-          )}
-          {analysis && analysis.notes.length > 0 && <Reading analysis={analysis} onSpan={setSpan} />}
+      )}
+      <section className="an-hero an-tile an-run s8" data-light={lightAt(new Date(a.date))}>
+        <div className="an-run-lead">
+          <p className="an-huge" aria-label={formatKm(a.distance_m, 2)}><b>{formatNumber(km, 1)}</b><small>km</small></p>
+          {hasRoute && <button className="an-glass" onClick={() => setPlay((n) => n + 1)} aria-label="Rivedi l'animazione del percorso"><RotateCcw /></button>}
+        </div>
+        {hasRoute && <RouteRelief points={track} heat={paint?.heat ?? null} at={at} span={span} play={play} />}
+        {hasRoute && paint && (
+          <div className="an-tools">
+            <span className="an-scale">{paint.low}<i />{paint.high}</span>
+            {paints.length > 1 && <Pills className="small glass" label="Colora il percorso per" options={paints} value={paint.id} onChange={setPaintId} />}
+          </div>
+        )}
+      </section>
+      <dl className="an-kpis s4">
+        <Stat label="Tempo" value={formatDuration(a.duration_s)} />
+        <Stat label={speed ? "Velocità" : "Passo"} value={formatRate(rateFromSpeed(a.avg_speed_mps, speed), speed)} />
+        <Stat label="Dislivello" value={a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m`} />
+        {a.avg_hr != null && <Stat label="Cuore" value={`${formatNumber(a.avg_hr)} bpm`} />}
+        {analysis?.power?.avg != null && <Stat label="Potenza" value={`${formatNumber(analysis.power.avg)} W`} />}
+        {cadence != null && <Stat label="Cadenza" value={formatNumber(cadence)} />}
+      </dl>
+      {analysis && analysis.notes.length > 0 && (
+        <section className={`an-notes ${improve.length ? "s8" : "s12"}`} aria-label="Com'è andata">
+          {analysis.notes.map((n) => <NoteCard key={n.kind} note={n} onSpan={setSpan} />)}
+        </section>
+      )}
+      {improve.length > 0 && (
+        <section className="an-card dark an-next s4">
+          <h2>La prossima volta</h2>
+          <ol>
+            {improve.map((n, i) => (
+              <li key={n.title}><b className="an-num">{i + 1}</b><h3>{n.title}</h3><p>{n.text}</p></li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {streams && (
+        <div className={hasRoute ? "s8" : "s12"}>
+          <Panels streams={streams} adjusted={analysis?.adjusted_mps ?? null} speed={speed} hover={hover} onHover={setHover} span={span} />
+        </div>
+      )}
+      {hasRoute && (
+        <div className={`an-follow ${streams ? "s4" : "s12"}`}>
+          <RouteMap route={route} marker={marker} highlight={highlight} />
           {streams && efforts.length > 0 && !speed && <Bibs efforts={efforts} onSpan={setSpan} />}
-          <div className={streams && hasRoute ? "an-detail" : "an-stack"}>
-            {hasRoute && (
-              <div className="an-sticky" style={{ height: "min(620px, calc(100vh - 48px))" }}>
-                <RouteMap route={route} marker={marker} highlight={highlight} />
-              </div>
-            )}
-            {streams && (
-              <div style={{ display: "grid", gap: 24, minWidth: 0 }}>
-                <Panels streams={streams} adjusted={analysis?.adjusted_mps ?? null} speed={speed} hover={hover} onHover={setHover} span={span} />
-                {splits.length > 0 && <Splits splits={splits} speed={speed} onSpan={setSpan} />}
-              </div>
-            )}
-          </div>
-          {analysis && analysis.terrain.length > 1 && <Ground terrain={analysis.terrain} adjusted={analysis.adjusted_avg_mps} />}
-          {streams && (
-            <div className="an-2" style={{ alignItems: "start" }}>
-              {streams.heart_rate && <Heart streams={streams} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} />}
-              {analysis?.power
-                ? <PowerCard power={analysis.power} onSpan={setSpan} />
-                : !speed && <NoPower />}
-            </div>
-          )}
         </div>
-      </main>
+      )}
+      {streams && (
+        <section className="an-card s7">
+          <div className="an-head">
+            <div><h2>Collega i dati</h2><p className="an-mut">Ogni punto è un tratto di circa 200 metri. Passaci sopra per vederlo sul percorso.</p></div>
+          </div>
+          <Links streams={streams} speed={speed} onSpan={setSpan} />
+        </section>
+      )}
+      {streams && splits.length > 0 && <Splits splits={splits} speed={speed} onSpan={setSpan} />}
+      {streams?.heart_rate && <Heart streams={streams} activities={activities} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} />}
+      {streams && (analysis?.power ? <PowerCard power={analysis.power} streams={streams} splits={splits} onSpan={setSpan} /> : !speed && <NoPower />)}
+      {analysis && analysis.terrain.length > 1 && <Ground terrain={analysis.terrain} adjusted={analysis.adjusted_avg_mps} />}
     </div>
+  );
+}
+
+type Stretch = { from: number; to: number; pace: number | null; heart: number | null; power: number | null; grade: number | null; cadence: number | null };
+
+/** Medie su tratti di 200 m: campione per campione il rumore nasconderebbe i legami. */
+function stretches(streams: Streams, speed: boolean): Stretch[] {
+  const { distance_m: dist, time_s: time, altitude_m: alt } = streams;
+  const out: Stretch[] = [];
+  let i = 0;
+  while (i < dist.length - 1) {
+    let j = i + 1;
+    while (j < dist.length - 1 && dist[j] - dist[i] < 200) j++;
+    const metres = dist[j] - dist[i], seconds = time[j] - time[i];
+    if (metres < 150) break;
+    const mean = (values?: Series) => {
+      let sum = 0, weight = 0;
+      for (let k = i + 1; k <= j; k++) {
+        const v = values?.[k];
+        if (v != null) { sum += v * (time[k] - time[k - 1]); weight += time[k] - time[k - 1]; }
+      }
+      return weight ? sum / weight : null;
+    };
+    const mps = seconds ? metres / seconds : 0;
+    const climbed = alt?.[i] != null && alt[j] != null ? alt[j]! - alt[i]! : null;
+    // I tratti con una sosta dentro non dicono nulla sul ritmo
+    if (mps > 0.8) out.push({
+      from: dist[i] - dist[0], to: dist[j] - dist[0], pace: rateFromSpeed(mps, speed),
+      heart: mean(streams.heart_rate), power: mean(streams.power_w), cadence: mean(streams.cadence_spm),
+      grade: climbed == null ? null : (climbed / metres) * 100,
+    });
+    i = j;
+  }
+  return out;
+}
+
+const QUESTIONS: Question[] = [
+  { label: "Pendenza e passo", x: "grade", y: "pace", color: "heart" },
+  { label: "Cuore lungo la corsa", x: "km", y: "heart", color: "grade" },
+  { label: "Potenza e passo", x: "power", y: "pace", color: "grade" },
+  { label: "Cadenza e passo", x: "cadence", y: "pace", color: "km" },
+];
+
+function Links({ streams, speed, onSpan }: { streams: Streams; speed: boolean; onSpan: (s: Span | null) => void }) {
+  const rows = useMemo(() => stretches(streams, speed), [streams, speed]);
+  const measures = useMemo<Measure<Stretch>[]>(() => [
+    {
+      id: "pace", label: speed ? "Velocità" : "Passo", get: (s) => s.pace, invert: !speed, time: !speed,
+      format: (v) => formatRate(v, speed), axis: speed ? undefined : formatDuration,
+      more: speed ? "Quando vai più forte" : "Quando vai più piano", up: speed ? "vai più forte" : "vai più piano", down: speed ? "vai più piano" : "vai più forte",
+    },
+    { id: "heart", label: "Cuore", get: (s) => s.heart, format: (v) => `${formatNumber(v)} bpm`, more: "Con più battiti", up: "il cuore sale", down: "il cuore scende" },
+    { id: "power", label: "Potenza", get: (s) => s.power, format: (v) => `${formatNumber(v)} W`, more: "Con più watt", up: "la potenza sale", down: "la potenza scende" },
+    { id: "grade", label: "Pendenza", get: (s) => s.grade, format: (v) => `${formatNumber(v, 1)}%`, axis: (v) => `${formatNumber(v, v % 1 ? 1 : 0)}%`, more: "Dove la strada sale di più", up: "la pendenza cresce", down: "la pendenza cala" },
+    { id: "cadence", label: "Cadenza", get: (s) => s.cadence, format: (v) => `${formatNumber(v)} passi/min`, axis: (v) => formatNumber(v), more: "Con più passi al minuto", up: "la cadenza sale", down: "la cadenza scende" },
+    { id: "km", label: "Punto della corsa", get: (s) => s.from, format: (v) => `km ${formatNumber(v / 1000, 1)}`, axis: (v) => `km ${formatNumber(v / 1000)}`, more: "Andando avanti nella corsa", up: "sei più avanti nella corsa", down: "sei più indietro nella corsa" },
+  ], [speed]);
+  return (
+    <LinkChart
+      rows={rows} measures={measures} questions={QUESTIONS} what="tratti"
+      name={(s) => `Dal km ${formatNumber(s.from / 1000, 1)} al ${formatNumber(s.to / 1000, 1)}`}
+      onHover={(s) => onSpan(s && [s.from, s.to])}
+      caution="Vale per questa corsa, non dice qual è la causa."
+    />
   );
 }
 
@@ -190,28 +257,6 @@ const NOTE_ICONS: Record<string, typeof Zap> = {
   passo: Gauge, cuore: HeartPulse, salita: Mountain, cadenza: Footprints, potenza: Zap, confronto: Trophy, efficienza: ArrowUpRight,
 };
 
-function Reading({ analysis, onSpan }: { analysis: Analysis; onSpan: (s: Span | null) => void }) {
-  const { notes, improve } = analysis;
-  return (
-    <section>
-      <div className="an-head"><h2>Com'è andata</h2></div>
-      <div className={`an-read ${improve.length ? "both" : ""}`}>
-        <div className="an-notes">{notes.map((n) => <NoteCard key={n.kind} note={n} onSpan={onSpan} />)}</div>
-        {improve.length > 0 && (
-          <div className="an-card dark an-next">
-            <h2>La prossima volta</h2>
-            <ol style={{ display: "grid", gap: 20 }}>
-              {improve.map((n, i) => (
-                <li key={n.title}><b className="an-num">{i + 1}</b><h3>{n.title}</h3><p>{n.text}</p></li>
-              ))}
-            </ol>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
 function NoteCard({ note, onSpan }: { note: Note; onSpan: (s: Span | null) => void }) {
   const Icon = NOTE_ICONS[note.kind] ?? Gauge;
   return (
@@ -225,11 +270,18 @@ function NoteCard({ note, onSpan }: { note: Note; onSpan: (s: Span | null) => vo
 
 const minutes = (s: number) => (s === 60 ? "1 minuto" : `${s / 60} minuti`);
 
-function PowerCard({ power, onSpan }: { power: Power; onSpan: (s: Span | null) => void }) {
+function PowerCard({ power, streams, splits, onSpan }: { power: Power; streams: Streams; splits: Split[]; onSpan: (s: Span | null) => void }) {
   const { ref, seen } = useSeen<HTMLDivElement>();
   const top = power.best[0]?.watts ?? 1;
+  const perKm = useMemo(() => splits.map((s) => {
+    const inside = streams.power_w!.filter((_, i) => {
+      const d = streams.distance_m[i] - streams.distance_m[0];
+      return d >= s.start_m && d < s.start_m + s.distance_m;
+    });
+    return { label: String(s.index), value: average(inside) ?? 0 };
+  }), [splits, streams]);
   return (
-    <section className="an-card">
+    <section className="an-card s6">
       <div className="an-head">
         <div><h2>Quanta potenza hai messo</h2><p className="an-mut">I watt medi più alti che hai tenuto senza fermarti.</p></div>
       </div>
@@ -246,13 +298,23 @@ function PowerCard({ power, onSpan }: { power: Power; onSpan: (s: Span | null) =
           </div>
         ))}
       </div>
+      {perKm.length > 1 && (
+        <>
+          <h3 className="an-sub">Chilometro per chilometro</h3>
+          <ColumnChart
+            label="Potenza media per chilometro" height={190} data={perKm}
+            formatValue={(v) => formatNumber(v)} formatY={(v) => `${formatNumber(v)} W`}
+            tooltip={(i) => <><b className="an-num">{formatNumber(perKm[i].value)} W</b><div>Chilometro {perKm[i].label}</div></>}
+          />
+        </>
+      )}
     </section>
   );
 }
 
 function NoPower() {
   return (
-    <section className="an-card">
+    <section className="an-card s6">
       <h2>La potenza qui non c'è</h2>
       <p className="an-mut" style={{ marginTop: 6 }}>
         Questa uscita è stata registrata senza watt. Li misurano alcuni orologi Garmin dal polso, oppure una fascia o un sensore compatibile.
@@ -270,7 +332,7 @@ const GROUND = {
 
 function Ground({ terrain, adjusted }: { terrain: Terrain[]; adjusted: number | null }) {
   return (
-    <section className="an-card">
+    <section className="an-card s12">
       <div className="an-head">
         <div>
           <h2>Come reagisci al percorso</h2>
@@ -303,10 +365,7 @@ const Big = ({ label, value }: { label: string; value: string }) => (
 
 function Bibs({ efforts, onSpan }: { efforts: BestEffort[]; onSpan: (s: Span | null) => void }) {
   return (
-    <section>
-      <div className="an-head">
-        <div><h2>I tuoi tratti più veloci</h2><p className="an-mut">Passa su un pettorale per vedere dove li hai corsi.</p></div>
-      </div>
+    <section aria-label="I tuoi tratti più veloci">
       <div className="an-bibs">
         {efforts.map((e, i) => (
           <div
@@ -328,11 +387,11 @@ function Splits({ splits, speed, onSpan }: { splits: Split[]; speed: boolean; on
   const { ref, seen } = useSeen<HTMLDivElement>();
   const full = splits.filter((s) => s.distance_m > 999);
   const fastest = Math.min(...(full.length ? full : splits).map((s) => s.pace_s_km));
-  const has = (key: "elevation_gain_m" | "avg_hr" | "avg_cadence") => splits.some((s) => s[key] != null);
+  const has = (key: "elevation_gain_m" | "avg_hr") => splits.some((s) => s[key] != null);
   return (
-    <section className="an-card">
+    <section className="an-card s5 an-splits">
       <div className="an-head">
-        <div><h2>Chilometro per chilometro</h2><p className="an-mut">Barra più lunga, più veloce. Passaci sopra per vedere il tratto.</p></div>
+        <div><h2>Chilometro per chilometro</h2><p className="an-mut">Barra più lunga, più veloce.</p></div>
       </div>
       <div ref={ref} className={seen ? "in" : ""} role="list">
         <div className="an-split an-mut" aria-hidden="true">
@@ -340,7 +399,6 @@ function Splits({ splits, speed, onSpan }: { splits: Split[]; speed: boolean; on
           <span className="an-split-info">
             {has("elevation_gain_m") && <span className="an-wide">Salita</span>}
             {has("avg_hr") && <span>Cuore</span>}
-            {has("avg_cadence") && <span className="an-wide">Cadenza</span>}
           </span>
         </div>
         {splits.map((s, i) => {
@@ -358,7 +416,6 @@ function Splits({ splits, speed, onSpan }: { splits: Split[]; speed: boolean; on
               <span className="an-split-info">
                 {has("elevation_gain_m") && <span className="an-wide">{formatNumber(s.elevation_gain_m)} m</span>}
                 {has("avg_hr") && <span>{formatNumber(s.avg_hr)}</span>}
-                {has("avg_cadence") && <span className="an-wide">{formatNumber(s.avg_cadence)}</span>}
               </span>
             </div>
           );
@@ -408,8 +465,12 @@ function Panels({ streams, adjusted, speed, hover, onHover, span }: {
     return { xs, ticks, panels };
   }, [streams, adjusted, speed]);
 
+  const [hidden, setHidden] = useState<string[]>(["Cadenza", "Lunghezza del passo"]);
+  const toggle = (title: string) => setHidden((h) => (h.includes(title) ? h.filter((t) => t !== title) : [...h, title]));
+  const shown = panels.filter((p) => !hidden.includes(p.title));
+
   return (
-    <section className="an-card">
+    <section className="an-card" style={{ height: "100%" }}>
       <div className="an-head">
         <h2>Metro per metro</h2>
         <p className="an-mut" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -417,14 +478,17 @@ function Panels({ streams, adjusted, speed, hover, onHover, span }: {
             : `Km ${formatNumber(xs[hover] / 1000, 2)}, dopo ${formatDuration(streams.time_s[hover] - streams.time_s[0])}`}
         </p>
       </div>
-      {panels.map((p) => {
+      <div className="an-ask" role="group" aria-label="Misure da mostrare">
+        {panels.map((p) => <button key={p.title} aria-pressed={!hidden.includes(p.title)} onClick={() => toggle(p.title)}>{p.title}</button>)}
+      </div>
+      {shown.map((p) => {
         const value = hover == null ? null : p.line.ys[hover];
         return (
           <div key={p.title} className="an-panel">
             <header><span>{p.title}{p.extra && <span className="an-mut" style={{ fontWeight: 400 }}><i className="an-key" style={{ background: p.extra.color, marginLeft: 14 }} />Equivalente in piano</span>}</span>{hover != null && <b className="an-num">{value == null ? DASH : p.format(value)}</b>}</header>
             <LineChart
               label={`${p.title} per chilometro`} xs={xs} lines={p.extra ? [p.extra, p.line] : [p.line]} tight={p.tight} xTicks={ticks} formatY={p.axis}
-              invert={p.pace} time={p.pace} robust={p.title !== "Quota"} height={150}
+              invert={p.pace} time={p.pace} robust={p.title !== "Quota"} height={132}
               hover={hover} onHover={onHover} highlight={span}
             />
           </div>
@@ -438,13 +502,12 @@ const HR_MAX_KEY = "analysis.hrMax";
 // Una sola tinta che si scalda: la zona più intensa è la più scura
 const ZONE_COLORS = ["#ffc08a", "#ff9f5f", "#ff7a42", "#ef4423", "#a8230f"];
 
-function Heart({ streams, drift, avg, max }: { streams: Streams; drift: number | null; avg: number | null; max: number | null }) {
+function Heart({ streams, activities, drift, avg, max }: { streams: Streams; activities: ActivitySummary[]; drift: number | null; avg: number | null; max: number | null }) {
   const { ref, seen } = useSeen<HTMLDivElement>();
   // Senza valore impostato si usa la FC più alta registrata nelle attività già aperte
-  const { data } = useAnalysis<ActivitySummary[]>("/activities");
   const [saved, setSaved] = useState(() => localStorage.getItem(HR_MAX_KEY) ?? "");
   const observed = Math.max(
-    ...(data ?? []).map((a) => a.max_hr ?? 0),
+    ...activities.map((a) => a.max_hr ?? 0),
     ...streams.heart_rate!.map((v) => v ?? 0),
   );
   const typed = Number(saved);
@@ -455,7 +518,7 @@ function Heart({ streams, drift, avg, max }: { streams: Streams; drift: number |
   const most = Math.max(...seconds) || 1;
 
   return (
-    <section className="an-card">
+    <section className="an-card s6">
       <div className="an-head">
         <div>
           <h2>Dove ha lavorato il cuore</h2>

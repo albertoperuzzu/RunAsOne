@@ -206,7 +206,8 @@ def analyze(data: dict, on_foot: bool = True, similar: Optional[List[dict]] = No
             drift = (1 - (v2 / hr2) / (v1 / hr1)) * 100
             heart["drift_pct"] = drift
             value = f"{max(drift, 0):.0f}%"
-            numbers = f"Tolti i primi {WARMUP_S // 60} minuti: da {hr1:.0f} a {hr2:.0f} bpm, con il passo da {pace(v1)} a {pace(v2)}{same}."
+            rhythm = f"con il passo fermo a {pace(v1)}" if pace(v1) == pace(v2) else f"con il passo da {pace(v1)} a {pace(v2)}"
+            numbers = f"Tolti i primi {WARMUP_S // 60} minuti: da {hr1:.0f} a {hr2:.0f} bpm, {rhythm}{same}."
             if drift < 5:
                 note("cuore", "good", "Cuore stabile", f"{numbers} A questo ritmo la tua resistenza regge bene.", value)
             else:

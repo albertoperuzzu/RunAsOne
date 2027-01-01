@@ -23,7 +23,6 @@ import CalendarPage from "./pages/CalendarPage.tsx";
 
 // Caricate solo quando servono: il resto dell'app, usato da telefono, non ne paga il peso
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage.tsx"));
-const ActivityAnalysisPage = lazy(() => import("./pages/ActivityAnalysisPage.tsx"));
 
 function App() {
   return (
@@ -74,12 +73,8 @@ function App() {
             <CalendarPage />
           </PrivateRoute> }
         />
-        <Route path="/analysis" element={ <PrivateRoute>
+        <Route path="/analysis/:id?" element={ <PrivateRoute>
             <Suspense fallback={null}><AnalysisPage /></Suspense>
-          </PrivateRoute> }
-        />
-        <Route path="/analysis/:id" element={ <PrivateRoute>
-            <Suspense fallback={null}><ActivityAnalysisPage /></Suspense>
           </PrivateRoute> }
         />
         <Route path="/teams/:id" element={<TeamSelected />} />
