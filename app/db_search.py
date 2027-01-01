@@ -318,6 +318,7 @@ async def create_event(
     distance_km: Optional[float] = Form(None),
     image: Optional[UploadFile] = File(None),
     path_id: Optional[int] = Form(None),
+    invite: str = Form("all"),  # "all", "none" oppure gli id separati da virgola
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
@@ -327,6 +328,14 @@ async def create_event(
 
     if current_user not in team.members:
         raise HTTPException(status_code=403, detail="Non appartieni a questo team")
+
+    if invite == "all":
+        invited = None
+    else:
+        try:
+            invited = set() if invite == "none" else {int(i) for i in invite.split(",")}
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Elenco degli invitati non valido")
 
     img_url = None
 
@@ -377,7 +386,8 @@ async def create_event(
 
     _notify_team(
         session, team_id, auto_post.id, current_user.id,
-        f"{current_user.name} ha creato l'evento \"{name}\" in {team.name}",
+        f"{current_user.name} ti ha invitato all'uscita \"{name}\" con {team.name}",
+        only=invited,
     )
     session.commit()
     session.refresh(new_event)
@@ -513,13 +523,13 @@ def delete_event(
 
 # ── Bacheca (TeamPost) ──────────────────────────────────────────────────────
 
-def _notify_team(session: Session, team_id: int, post_id: int, author_id: int, message: str):
-    """Crea una Notification per ogni membro del team tranne l'autore."""
+def _notify_team(session: Session, team_id: int, post_id: int, author_id: int, message: str, only: Optional[set] = None):
+    """Crea una Notification per i membri del team tranne l'autore; con `only`, solo per quelli indicati."""
     links = session.exec(
         select(UserTeamLink).where(UserTeamLink.team_id == team_id)
     ).all()
     for link in links:
-        if link.user_id != author_id:
+        if link.user_id != author_id and (only is None or link.user_id in only):
             session.add(Notification(
                 user_id=link.user_id,
                 team_id=team_id,

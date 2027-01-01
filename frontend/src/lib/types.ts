@@ -41,6 +41,20 @@ export type TeamEvent = {
 
 export type CalendarEvent = Omit<TeamEvent, "creator_id" | "path_id" | "photos"> & { team_id: number; team_name: string };
 
+/** Voce personale del calendario: gara o promemoria per il pettorale. */
+export type CalendarItem = {
+  id: number;
+  kind: "race" | "bib";
+  date: string;
+  title: string | null;
+  notes: string | null;
+  place: string | null;
+  hour: string | null;
+  url: string | null;
+  distance_km: number | null;
+  elevation_m: number | null;
+};
+
 export type Post = {
   id: number;
   title: string;

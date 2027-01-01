@@ -65,6 +65,10 @@
   .r-stats div { display: grid; align-content: start; }
   .r-stats b { font: italic 900 42px/0.95 var(--display); white-space: nowrap; }
   .r-stats span { color: var(--mut); font-size: 15px; overflow-wrap: anywhere; }
+  .r-week { display: flex; align-items: center; gap: 8px; }
+  .r-week > div { flex: 1; min-width: 0; }
+  .r-week button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #e4e4ea; }
+  .r-week button:disabled { opacity: 0.35; }
   .r-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; height: 126px; }
   .r-bars > * { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; font-size: 13px; color: var(--mut); font-weight: 500; }
   .r-bars u { display: block; width: 100%; border-radius: 12px; background: var(--line); height: 12px; transform-origin: bottom; text-decoration: none; position: relative; }
@@ -139,13 +143,25 @@
   .r-ticket h3 { font: italic 850 28px/0.95 var(--display); overflow-wrap: anywhere; }
   .r-ticket.past { filter: saturate(0.35); opacity: 0.8; }
 
+  /* Gare e promemoria personali */
+  .r-item { position: relative; }
+  .r-item > div:first-child { background: linear-gradient(150deg, var(--hot), var(--hot-text)); }
+  .r-item.bib > div:first-child { background: linear-gradient(150deg, #7a5cff, #2c2f86); }
+  .r-item h3 button { text-align: left; }
+  .r-item h3 button::after { content: ""; position: absolute; inset: 0; border-radius: 24px; }
+  .r-item p { overflow-wrap: anywhere; }
+  .r-item a { position: relative; z-index: 1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
   /* Calendario */
   .r-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 0; text-align: center; }
   .r-cal > span { font-size: 13px; color: var(--mut); font-weight: 600; padding-bottom: 4px; }
   .r-cal > button, .r-cal > i { justify-self: center; display: grid; place-items: center; width: 44px; height: 44px; max-width: 100%; border-radius: 50%; font: italic 800 23px/1 var(--display); color: var(--ink); }
   .r-cal > i { opacity: 0.36; }
   .r-cal > .today { box-shadow: inset 0 0 0 2px var(--ink); opacity: 1; }
-  .r-cal > button { color: #fff; transition: transform 0.25s var(--spring); }
+  .r-cal > button { transition: transform 0.25s var(--spring); }
+  .r-cal > .mark { color: #fff; }
+  .r-cal > .race { background: linear-gradient(150deg, var(--hot), var(--hot-text)); }
+  .r-cal > .bib { background: #5a45c9; }
   .r-cal > button:active { transform: scale(0.86); }
 
   /* Scelta a segmenti */
@@ -193,6 +209,12 @@
   .r-field > :focus { border-color: var(--hot); }
   .r-field > select { background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2366666e' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 2l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center; padding-right: 40px; }
   .r-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .r-invite { min-width: 0; }
+  .r-invite legend { font-size: 14px; font-weight: 600; color: var(--mut); padding-left: 4px; }
+  .r-invite .r-row > button { min-height: 44px; padding: 0 4px; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .r-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .r-chips button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 6px 14px 6px 8px; border-radius: 22px; background: var(--card); color: var(--mut); font-size: 15px; font-weight: 600; }
+  .r-chips [aria-pressed="true"] { background: var(--ink); color: #fff; }
   .r-file { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px 8px 8px; border-radius: 18px; background: var(--card); cursor: pointer; }
   .r-file:focus-within { outline: 3px solid var(--hot); outline-offset: 2px; }
   .r-file > .pic { width: 48px; height: 48px; border-radius: 13px; background: #ececf1; display: grid; place-items: center; flex: none; object-fit: cover; }

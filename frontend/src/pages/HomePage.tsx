@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, Watch } from "lucide-react";
+import { ChevronLeft, ChevronRight, Watch } from "lucide-react";
 import BellButton from "../components/BellButton";
 import InviteBib from "../components/InviteBib";
 import Navbar from "../components/Navbar";
@@ -140,18 +140,24 @@ function useMouseDrag(ref: React.RefObject<HTMLDivElement | null>) {
 
 function Week({ activities }: { activities: Activity[] }) {
   const navigate = useNavigate();
-  const start = monday(new Date());
+  const [back, setBack] = useState(0); // settimane indietro rispetto a questa
+  const start = addDays(monday(new Date()), -7 * back);
   const sorted = useMemo(() => [...activities].sort((a, b) => b.date.localeCompare(a.date)), [activities]);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = isoDay(addDays(start, i)), runs = sorted.filter((a) => a.date.slice(0, 10) === date);
     return { date, runs, km: runs.reduce((s, a) => s + (a.distance ?? 0), 0) / 1000, letter: "LMMGVSD"[i] };
   });
   const total = days.reduce((s, d) => s + d.km, 0), top = Math.max(1, ...days.map((d) => d.km)), today = isoDay(new Date());
+  const oldest = isoDay(monday(day(sorted[sorted.length - 1].date)));
   const last = sorted[0], time = last && movingTime(last);
   return (
     <>
       <section>
-        <div className="r-row"><h2>La tua settimana</h2><span>{shortDate(start)} al {shortDate(addDays(start, 6))}</span></div>
+        <div className="r-week">
+          <div><h2>{back === 0 ? "La tua settimana" : back === 1 ? "Settimana scorsa" : `${back} settimane fa`}</h2><span className="r-mut" aria-live="polite">{shortDate(start)} al {shortDate(addDays(start, 6))}{addDays(start, 6).getFullYear() !== new Date().getFullYear() && ` ${addDays(start, 6).getFullYear()}`}</span></div>
+          <button aria-label="Settimana precedente" disabled={isoDay(start) <= oldest} onClick={() => setBack(back + 1)}><ChevronLeft size={22} /></button>
+          <button aria-label="Settimana successiva" disabled={back === 0} onClick={() => setBack(back - 1)}><ChevronRight size={22} /></button>
+        </div>
         <p className="r-big"><b><CountUp value={total} format={(v) => km(Number(v.toFixed(1)))} /></b><small>km</small></p>
         <div className="r-bars">
           {days.map((d, i) => {

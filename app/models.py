@@ -115,6 +115,21 @@ class TeamEvent(SQLModel, table=True):
     team: Optional["Team"] = Relationship(back_populates="events")
 
 
+class CalendarItem(SQLModel, table=True):
+    """Gara ("race") o promemoria per il pettorale ("bib"). Personale: la vede solo chi la crea."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    kind: str
+    date: DateType = Field(nullable=False)
+    title: Optional[str] = None
+    notes: Optional[str] = None
+    place: Optional[str] = None
+    hour: Optional[TimeType] = None
+    url: Optional[str] = None
+    distance_km: Optional[float] = None
+    elevation_m: Optional[float] = None
+
+
 class UserPath(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id")

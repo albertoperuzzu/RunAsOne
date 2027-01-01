@@ -19,6 +19,7 @@ from app.profile import router as profile_router
 from app.paths import router as paths_router
 from app.notifications import router as notifications_router
 from app.analysis import router as analysis_router
+from app.calendar_items import router as calendar_items_router
 from app.db_search import UPLOAD_DIR
 from sqlalchemy.orm import Session
 from jose import jwt
@@ -264,6 +265,7 @@ app.include_router(profile_router, prefix="/handle_profile")
 app.include_router(paths_router, prefix="/paths")
 app.include_router(notifications_router, prefix="/notifications")
 app.include_router(analysis_router, prefix="/analysis")
+app.include_router(calendar_items_router, prefix="/calendar_items")
 
 # ===========================
 # SERVE FRONTEND SOLO SU RENDER (su Vercel lo serve la CDN)
