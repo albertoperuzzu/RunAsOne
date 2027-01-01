@@ -1,30 +1,30 @@
-import { Navigate, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { RunnerScene } from "../design/Runners";
+import { groundColor } from "../design/scene";
 import { useAuth } from "../context/AuthContext";
-import Button from "../components/Button";
-import logo from "../assets/runasone.png";
-import Footer from "../components/Footer";
+import { isoDay, lightFor } from "../lib/format";
 
-function LandingPage() {
-  const navigate = useNavigate();
+const SQUAD = [1, 2, 3, 4, 5];
+
+export default function LandingPage() {
   const { isAuthenticated } = useAuth();
+  // Il cielo è quello di adesso
+  const [light] = useState(() => { const d = new Date(); return lightFor(isoDay(d), `${d.getHours()}:${d.getMinutes()}`); });
   // Sessione ancora valida (cookie di refresh): niente login, si va diretti alla Home
   if (isAuthenticated) return <Navigate to="/home" replace />;
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4">
-      <div className="glass rounded-2xl p-10 flex flex-col items-center w-full max-w-xs">
-        <img src={logo} alt="RunAsOne logo" className="w-32 h-32 mb-6 drop-shadow-lg" />
-        <h1 className="text-white font-bold text-2xl mb-1 tracking-wide">RunAsOne</h1>
-        <p className="text-white/60 text-sm mb-8">Corri insieme al tuo team</p>
-        <Button variant="primary" onClick={() => navigate("/login")}>
-          Login
-        </Button>
-        <Button variant="primary" onClick={() => navigate("/register")}>
-          Registrati
-        </Button>
-      </div>
-      <Footer />
+    <div className="r-gate" style={{ background: groundColor(light) }}>
+      <RunnerScene lights={[light]} ids={SQUAD} />
+      <main className="r-wrap">
+        <h1>Run<br />As<br />One</h1>
+        <p className="font-semibold text-lg mt-4 max-w-[230px]">Trova l'ora, trova la squadra, corri.</p>
+        <div className="acts">
+          <Link className="r-btn white wide" to="/register">Inizia</Link>
+          <Link className="r-btn wide !bg-white/15 border border-white/50" to="/login">Ho già un account</Link>
+          <div className="links"><a href="/privacy.html">Privacy</a><a href="/terms.html">Termini</a></div>
+        </div>
+      </main>
     </div>
   );
 }
-
-export default LandingPage;

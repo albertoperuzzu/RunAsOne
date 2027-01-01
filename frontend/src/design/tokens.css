@@ -1,0 +1,28 @@
+/* Token dell'app. Importabile da solo (lo usa anche l'analisi desktop). */
+@font-face {
+  /* Sofia Sans Extra Condensed corsivo, licenza OFL */
+  font-family: Display;
+  src: url("./display.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --ink: #101014;
+  --mut: #66666e;
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --line: #dedee5;
+  --hot: #ff4b2b;
+  --hot-2: #ff8a3c;
+  --hot-text: #c9300f; /* accento leggibile come testo su sfondo chiaro */
+  --sea: #2f8287;
+  --deep: #0e3d42;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  --display: Display, Impact, sans-serif;
+  --spring: cubic-bezier(0.2, 1.1, 0.3, 1);
+  --glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --top: max(14px, env(safe-area-inset-top, 0px));
+  --bot: max(14px, env(safe-area-inset-bottom, 0px));
+}

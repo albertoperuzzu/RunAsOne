@@ -11,6 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
+        globPatterns: ['**/*.{js,css,html,woff2}'],
         // le navigazioni verso l'API (redirect OAuth, cron) non vanno servite dalla SPA
         navigateFallbackDenylist: [/^\/api\//],
       },
@@ -18,8 +19,8 @@ export default defineConfig({
         name: 'RunAsOne',
         short_name: 'RunAsOne',
         description: 'App fitness per runner e ciclisti in team',
-        theme_color: '#e8175d',
-        background_color: '#0f0f1a',
+        theme_color: '#101014',
+        background_color: '#f2f2f7',
         display: 'standalone',
         start_url: '/',
         icons: [

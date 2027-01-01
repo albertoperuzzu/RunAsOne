@@ -1,113 +1,23 @@
-import { useState, useRef, useEffect } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
-import { Menu, X, Bell } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
-import API_BASE_URL from "../config";
+import { NavLink } from "react-router-dom";
+
+const ICONS = {
+  Home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
+  Calendario: "M5 6h14v14H5zM5 11h14M9 3v4M15 3v4",
+  Squadre: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.4-4 3-6 6.5-6s6.1 2 6.5 6M16 4.5a3.500 3.500 0 0 1 0 6.500M18.500 14.500c2 .9 2.900 2.900 3 5.500",
+  Percorsi: "M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
+  Corse: "M3 13h4l3-8 4 14 3-6h4",
+};
+const TABS: [keyof typeof ICONS, string][] = [["Home", "/home"], ["Calendario", "/calendar"], ["Squadre", "/teams"], ["Percorsi", "/paths"], ["Corse", "/activities"]];
 
 export default function Navbar() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const { logout, token } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const fetchUnread = async () => {
-    if (!token) return;
-    try {
-      const res = await fetch(`${API_BASE_URL}/notifications/unread-count`, {
-        credentials: "include",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUnreadCount(data.count);
-      }
-    } catch {}
-  };
-
-  useEffect(() => {
-    fetchUnread();
-    const id = setInterval(fetchUnread, 30_000);
-    return () => clearInterval(id);
-  }, [token]);
-
-  const handleLogout = () => {
-    logout();
-    navigate("/");
-  };
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   return (
-    <div className="fixed top-4 right-4 z-50 flex items-center gap-2" ref={menuRef}>
-      {/* Campanella notifiche */}
-      <button
-        onClick={() => { setIsOpen(false); location.pathname === "/notifications" ? navigate(-1) : navigate("/notifications"); }}
-        className="relative glass-dark text-white p-2 rounded-lg shadow-lg"
-        aria-label="Notifiche"
-      >
-        <Bell size={22} />
-        {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 bg-accent text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1 leading-none">
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
-      </button>
-
-      {/* Hamburger */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="glass-dark text-white p-2 rounded-lg shadow-lg"
-      >
-        {isOpen ? <X size={24} /> : <Menu size={24} />}
-      </button>
-
-      {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/30 z-40"
-          onClick={() => setIsOpen(false)}
-        />
-      )}
-
-      {isOpen && (
-        <ul className="absolute top-full right-0 mt-1 glass-dark rounded-xl p-4 space-y-3 w-40 text-right z-50">
-          {[
-            { to: "/home", label: "Home" },
-            { to: "/activities", label: "Attività" },
-            { to: "/calendar", label: "Calendario" },
-            { to: "/paths", label: "Percorsi" },
-            { to: "/teams", label: "Teams" },
-            { to: "/profile", label: "Profilo" },
-          ].map(({ to, label }) => (
-            <li key={to}>
-              <Link
-                to={to}
-                onClick={() => setIsOpen(false)}
-                className="block text-white/90 hover:text-white hover:underline font-medium text-sm"
-              >
-                {label}
-              </Link>
-            </li>
-          ))}
-          <li className="border-t border-white/20 pt-2">
-            <button
-              onClick={handleLogout}
-              className="w-full text-right text-accent hover:text-white text-sm font-semibold"
-            >
-              Logout
-            </button>
-          </li>
-        </ul>
-      )}
-    </div>
+    <nav className="r-tabs" aria-label="Sezioni">
+      {TABS.map(([name, to]) => (
+        <NavLink key={to} to={to} onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+          {name}
+        </NavLink>
+      ))}
+    </nav>
   );
 }

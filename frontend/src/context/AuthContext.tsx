@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import API_BASE_URL from "../config";
+import { clearApiCache } from "../lib/api";
 
 type User = {
   nickname: string;
@@ -81,12 +82,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setUser(null);
           setToken(null);
         }
-      } catch {}
+      } catch {
+        // rete assente: si riprova al prossimo giro
+      }
     }, 8 * 60 * 1000);
     return () => clearInterval(id);
   }, [isAuthenticated]);
 
   const login = (accessToken: string, userData: User) => {
+    clearApiCache();
     setToken(accessToken);
     setUser(userData);
     setIsAuthenticated(true);
@@ -101,6 +105,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } catch (err) {
       console.error("Errore logout:", err);
     } finally {
+      clearApiCache();
       setIsAuthenticated(false);
       setUser(null);
       setToken(null);
