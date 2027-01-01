@@ -82,6 +82,11 @@ export default function ActivitiesPage() {
                 {garmin_connected ? <button className="r-btn small" disabled={!!status} onClick={importAll}>{status ? "Importo" : "Importa le corse"}</button> : <Link className="r-btn small" to="/garmin-connect">Collega Garmin</Link>}
               </Empty>
             )}
+            {months.length > 0 && (
+              <div className="r-group mb-6">
+                <Link to="/analysis"><span>Analisi<small>Andamento, cuore, potenza e percorso. Da computer rende di più</small></span><ChevronRight size={18} /></Link>
+              </div>
+            )}
             {months.map(([month, runs], m) => {
               if (count >= shown) return null;
               const total = runs.reduce((s, a) => s + (a.distance ?? 0), 0) / 1000, visible = runs.slice(0, shown - count);

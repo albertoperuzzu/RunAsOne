@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter as Router, Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
 import { FeedbackProvider } from "./design/Feedback";
@@ -16,6 +16,9 @@ import ProfilePage from "./pages/ProfilePage";
 import RunPage from "./pages/RunPage";
 import TeamPage from "./pages/TeamPage";
 import TeamsPage from "./pages/TeamsPage";
+
+// Caricata solo quando serve: chi usa l'app da telefono non ne paga il peso
+const AnalysisPage = lazy(() => import("./pages/AnalysisPage"));
 
 /** Ogni pagina nuova parte dall'alto; tornando indietro si ritrova il punto di prima. */
 function ScrollToTop() {
@@ -45,6 +48,7 @@ export default function App() {
             <Route path="/paths" element={<PathsPage />} />
             <Route path="/activities" element={<ActivitiesPage />} />
             <Route path="/activities/:id" element={<RunPage />} />
+            <Route path="/analysis/:id?" element={<Suspense fallback={null}><AnalysisPage /></Suspense>} />
             <Route path="/garmin-connect" element={<GarminConnect />} />
             <Route path="/strava-redirect" element={<OAuthRedirect name="Strava" path="/strava" />} />
             <Route path="/ultrahuman-redirect" element={<OAuthRedirect name="Ultrahuman" path="/ultrahuman" />} />
