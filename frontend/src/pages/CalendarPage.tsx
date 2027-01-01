@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import CalendarItemForm from "../components/CalendarItemForm";
 import { EventFields } from "../components/EventForm";
 import EventTicket from "../components/EventTicket";
@@ -14,7 +14,6 @@ import { addDays, capital, day, dayName, isoDay, lightFor, monday } from "../lib
 import { useSquad, useTeams } from "../lib/me";
 import type { CalendarEvent, CalendarItem } from "../lib/types";
 
-const WEEKS = 5;
 type Day = { events: CalendarEvent[]; items: CalendarItem[] };
 type Kind = "event" | CalendarItem["kind"];
 const KINDS: [Kind, string][] = [["event", "Uscita"], ["race", "Gara"], ["bib", "Pettorale"]];
@@ -27,6 +26,7 @@ export default function CalendarPage() {
   const teams = useTeams().data;
   // Giorno su cui creare; "" se ancora da scegliere, null a foglio chiuso
   const [creating, setCreating] = useState<string | null>(query.get("nuova") === "1" ? "" : null);
+  const [ahead, setAhead] = useState(0); // mesi avanti rispetto a questo
   const [kind, setKind] = useState<Kind>("event");
   const [editing, setEditing] = useState<CalendarItem | null>(null);
   const squad = useSquad(calendar.data?.[0]?.team_id);
@@ -38,9 +38,10 @@ export default function CalendarPage() {
     return map;
   }, [calendar.data, items.data]);
 
-  const first = calendar.data?.[0], today = isoDay(new Date()), start = monday(new Date());
-  const days = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(start, i));
-  const months = [...new Set([days[0], days[days.length - 1]].map((d) => d.toLocaleDateString("it-IT", { month: "long" })))].join(" e ");
+  const first = calendar.data?.[0], now = new Date(), today = isoDay(now);
+  const month = new Date(now.getFullYear(), now.getMonth() + ahead, 1, 12), start = monday(month);
+  const length = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const days = Array.from({ length: Math.ceil((((month.getDay() + 6) % 7) + length) / 7) * 7 }, (_, i) => addDays(start, i));
   const upcoming = [...byDay].filter(([date]) => date >= today).sort(([a], [b]) => a.localeCompare(b));
   const close = () => { setCreating(null); setEditing(null); if (query.has("nuova")) setQuery({}, { replace: true }); };
   const add = (date = "") => { setKind("event"); setCreating(date); };
@@ -58,11 +59,16 @@ export default function CalendarPage() {
         {calendar.error ? <Failure text={calendar.error} retry={calendar.reload} /> : calendar.loading ? <Loading rows={4} /> : (
           <>
             <section>
-              <h2 className="mb-3">{capital(months)}</h2>
+              <div className="r-week mb-3">
+                <h2 className="flex-1" aria-live="polite">{capital(month.toLocaleDateString("it-IT", { month: "long", year: "numeric" }))}</h2>
+                <button aria-label="Mese precedente" disabled={ahead === 0} onClick={() => setAhead(ahead - 1)}><ChevronLeft size={22} /></button>
+                <button aria-label="Mese successivo" onClick={() => setAhead(ahead + 1)}><ChevronRight size={22} /></button>
+              </div>
               <div className="r-cal">
                 {["L", "M", "M", "G", "V", "S", "D"].map((l, n) => <span key={n} aria-hidden="true">{l}</span>)}
                 {days.map((d) => {
                   const iso = isoDay(d);
+                  if (d.getMonth() !== month.getMonth()) return <i key={iso} aria-hidden="true" />;
                   if (iso < today) return <i key={iso}>{d.getDate()}</i>;
                   const { events, items } = byDay.get(iso) ?? { events: [], items: [] };
                   const mark = events.length ? "mark" : items.some((x) => x.kind === "race") ? "mark race" : items.length ? "mark bib" : "";
