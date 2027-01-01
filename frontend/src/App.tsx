@@ -1,78 +1,60 @@
-import {
-  BrowserRouter as Router,
-  Routes,
-  Route,
-} from "react-router-dom";
-import LandingPage from "./pages/LandingPage";
-import ActivitiesPage from "./pages/ActivitiesPage";
-import PathsPage from "./pages/PathsPage";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import HomePage from "./pages/HomePage.tsx";
-import GarminConnect from "./pages/GarminConnect.tsx";
+import { useEffect } from "react";
+import { BrowserRouter as Router, Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
-import TeamsPage from "./pages/TeamsPage.tsx";
-import CreateTeamPage from "./pages/CreateTeamPage.tsx";
-import TeamSelected from "./pages/TeamSelected.tsx";
-import InvitesPage from "./pages/InvitesPage.tsx";
-import ProfilePage from "./pages/ProfilePage.tsx";
-import EditProfile from "./pages/EditProfile.tsx";
-import NotificationsPage from "./pages/NotificationsPage.tsx";
-import CalendarPage from "./pages/CalendarPage.tsx";
+import { FeedbackProvider } from "./design/Feedback";
+import ActivitiesPage from "./pages/ActivitiesPage";
+import CalendarPage from "./pages/CalendarPage";
+import EventPage from "./pages/EventPage";
+import GarminConnect from "./pages/GarminConnect";
+import HomePage from "./pages/HomePage";
+import LandingPage from "./pages/LandingPage";
+import LoginPage from "./pages/LoginPage";
+import NotificationsPage from "./pages/NotificationsPage";
+import PathsPage from "./pages/PathsPage";
+import ProfilePage from "./pages/ProfilePage";
+import RunPage from "./pages/RunPage";
+import TeamPage from "./pages/TeamPage";
+import TeamsPage from "./pages/TeamsPage";
 
-function App() {
+/** Ogni pagina nuova parte dall'alto; tornando indietro si ritrova il punto di prima. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  useEffect(() => {
+    if (type !== "POP") window.scrollTo(0, 0);
+  }, [pathname, type]);
+  return null;
+}
+
+export default function App() {
   return (
     <Router>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/garmin-connect" element={<PrivateRoute><GarminConnect /></PrivateRoute>} />
-        <Route path="/home" element={ <PrivateRoute>
-            <HomePage />
-          </PrivateRoute> }
-        />
-        {/* Attività nascosta dalla nav, mantenuta nel codice per futura reintegrazione Garmin */}
-        <Route path="/activities" element={ <PrivateRoute>
-            <ActivitiesPage />
-          </PrivateRoute> }
-        />
-        <Route path="/paths" element={ <PrivateRoute>
-            <PathsPage />
-          </PrivateRoute> }
-        />
-        <Route path="/teams" element={ <PrivateRoute> 
-            <TeamsPage /> 
-          </PrivateRoute> }
-        />
-        <Route path="/createTeam" element={ <PrivateRoute> 
-            <CreateTeamPage /> 
-          </PrivateRoute> }
-        />
-        <Route path="/invites" element={ <PrivateRoute> 
-            <InvitesPage /> 
-          </PrivateRoute> }
-        />
-        <Route path="/profile" element={ <PrivateRoute> 
-            <ProfilePage /> 
-          </PrivateRoute> }
-        />
-        <Route path="/edit-profile" element={ <PrivateRoute>
-            <EditProfile />
-          </PrivateRoute> }
-        />
-        <Route path="/notifications" element={ <PrivateRoute>
-            <NotificationsPage />
-          </PrivateRoute> }
-        />
-        <Route path="/calendar" element={ <PrivateRoute>
-            <CalendarPage />
-          </PrivateRoute> }
-        />
-        <Route path="/teams/:id" element={<TeamSelected />} />
-      </Routes>
+      <FeedbackProvider>
+        <ScrollToTop />
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LoginPage key="login" />} />
+          <Route path="/register" element={<LoginPage key="register" create />} />
+          <Route element={<PrivateRoute><Outlet /></PrivateRoute>}>
+            <Route path="/home" element={<HomePage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/teams" element={<TeamsPage />} />
+            <Route path="/teams/:id" element={<TeamPage />} />
+            <Route path="/teams/:id/events/:eventId" element={<EventPage />} />
+            <Route path="/paths" element={<PathsPage />} />
+            <Route path="/activities" element={<ActivitiesPage />} />
+            <Route path="/activities/:id" element={<RunPage />} />
+            <Route path="/garmin-connect" element={<GarminConnect />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+          </Route>
+          {/* Indirizzi della versione precedente */}
+          <Route path="/createTeam" element={<Navigate to="/teams?nuova=1" replace />} />
+          <Route path="/invites" element={<Navigate to="/home" replace />} />
+          <Route path="/edit-profile" element={<Navigate to="/profile" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </FeedbackProvider>
     </Router>
   );
 }
-
-export default App;

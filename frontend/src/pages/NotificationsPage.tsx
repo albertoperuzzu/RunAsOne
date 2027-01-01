@@ -1,111 +1,49 @@
-import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import API_BASE_URL from "../config";
-import Navbar from "../components/Navbar";
-import Footer from "../components/Footer";
+import { CheckCheck } from "lucide-react";
+import { BackButton, Empty, Failure, Loading, Screen, SmallScene } from "../design/ui";
+import { fileUrl, useApi, useLoad } from "../lib/api";
+import { timeAgo } from "../lib/format";
+import { useSquad } from "../lib/me";
 
-function resolveTeamImg(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith("http")) return url;
-  return `${API_BASE_URL}/uploads/${url}`;
-}
-
-type Notif = {
-  id: number;
-  team_id: number;
-  team_image_url: string | null;
-  post_id: number | null;
-  message: string;
-  is_read: boolean;
-  created_at: string;
-};
-
-function timeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return "adesso";
-  if (minutes < 60) return `${minutes} min fa`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h fa`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}g fa`;
-  return new Date(dateStr).toLocaleDateString("it-IT");
-}
+type Notice = { id: number; team_id: number; team_image_url: string | null; post_id: number | null; message: string; is_read: boolean; created_at: string };
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<Notif[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { token } = useAuth();
   const navigate = useNavigate();
+  const api = useApi();
+  const squad = useSquad();
+  const list = useLoad<Notice[]>("/notifications/");
+  const unread = list.data?.some((n) => !n.is_read);
 
-  useEffect(() => {
-    if (!token) return;
-    fetch(`${API_BASE_URL}/notifications/`, {
-      credentials: "include",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => r.json())
-      .then((data: Notif[]) => { setNotifications(data); setLoading(false); })
-      .catch(() => setLoading(false));
-  }, [token]);
-
-  const handleClick = (n: Notif) => {
+  const open = (n: Notice) => {
     if (!n.is_read) {
-      fetch(`${API_BASE_URL}/notifications/${n.id}/read`, {
-        method: "POST",
-        credentials: "include",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setNotifications((prev) =>
-        prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x))
-      );
+      api(`/notifications/${n.id}/read`, { method: "POST" }).catch(() => undefined);
+      list.setData(list.data!.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
     }
     navigate(`/teams/${n.team_id}`);
   };
+  const readAll = async () => {
+    list.setData(list.data!.map((x) => ({ ...x, is_read: true })));
+    await api("/notifications/read-all", { method: "POST" }).catch(() => list.reload());
+  };
 
   return (
-    <div className="min-h-screen text-white">
-      <Navbar />
-      <div className="max-w-lg mx-auto px-4 pt-20 pb-24">
-        <h1 className="text-indaco text-2xl font-bold drop-shadow mb-5">Notifiche</h1>
-
-        {loading ? (
-          <p className="text-white/50 text-sm text-center mt-10">Caricamento...</p>
-        ) : notifications.length === 0 ? (
-          <div className="glass rounded-xl p-8 text-center">
-            <p className="text-white/50 text-sm">Nessuna notifica</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {notifications.map((n) => {
-              const teamImg = resolveTeamImg(n.team_image_url);
-              return (
-                <button
-                  key={n.id}
-                  onClick={() => handleClick(n)}
-                  className={`w-full text-left glass rounded-xl p-4 transition active:opacity-70 flex items-center gap-3 ${
-                    !n.is_read ? "border-l-2 border-accent" : "opacity-50"
-                  }`}
-                >
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white/90 text-sm leading-snug">{n.message}</p>
-                    <p className="text-white/40 text-xs mt-1">{timeAgo(n.created_at)}</p>
-                  </div>
-                  {teamImg && (
-                    <img
-                      src={teamImg}
-                      alt=""
-                      className="w-10 h-10 rounded-lg object-cover flex-shrink-0 border border-white/20"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      <Footer />
-    </div>
+    <Screen
+      height="300px"
+      art={<SmallScene light="notte" ids={squad} />}
+      bar={<><BackButton to="/home" />{unread && <button className="r-glass" aria-label="Segna tutte come lette" onClick={readAll}><CheckCheck /></button>}</>}
+      head={<div className="r-head"><h1 className="r-title">Notifiche</h1></div>}
+    >
+      {list.error && !list.data ? <Failure text={list.error} retry={list.reload} /> : !list.data ? <Loading /> : list.data.length === 0 ? <Empty title="Tutto tranquillo" text="Quando la squadra scrive o crea un'uscita, lo vedi qui." /> : (
+        <div className="r-group">
+          {list.data.map((n) => (
+            <button key={n.id} onClick={() => open(n)}>
+              {n.team_image_url ? <img src={fileUrl(n.team_image_url)} alt="" className="r-face" style={{ "--s": "46px" } as React.CSSProperties} /> : <i className="r-face" />}
+              <span className={n.is_read ? "" : "font-semibold"}>{n.message}<small className="font-normal">{timeAgo(n.created_at)}</small></span>
+              {!n.is_read && <i className="w-2.5 h-2.5 rounded-full shrink-0 bg-primary" role="img" aria-label="Da leggere" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </Screen>
   );
 }

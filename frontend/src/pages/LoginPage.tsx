@@ -1,82 +1,53 @@
-import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useState, type FormEvent } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { BackButton, Field, Screen, SmallScene } from "../design/ui";
 import API_BASE_URL from "../config";
+import { useAuth } from "../context/AuthContext";
 
-export default function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+const SQUAD = [1, 2, 3, 4, 5];
 
+/** Accesso e iscrizione: dopo l'iscrizione si entra subito, senza ridigitare i dati. */
+export default function LoginPage({ create = false }: { create?: boolean }) {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (isAuthenticated) return <Navigate to="/home" replace />;
 
-  const handleLogin = async () => {
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        credentials: "include",
-        body: new URLSearchParams({ username: email, password }),
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        login(data.access_token, {
-          nickname: data.nickname,
-          profile_img_url: data.profile_img_url,
-          garmin_connected: data.garmin_connected,
-        });
-        navigate("/home");
-      } else {
-        setErrorMessage(data.detail || "Errore nel login.");
+      if (create) {
+        const res = await fetch(`${API_BASE_URL}/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password, name: name.trim() }) });
+        if (!res.ok) throw await res.json().catch(() => ({}));
       }
-    } catch {
-      setErrorMessage("Errore di rete o del server.");
+      const res = await fetch(`${API_BASE_URL}/login`, { method: "POST", credentials: "include", body: new URLSearchParams({ username: email.trim(), password }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw data;
+      login(data.access_token, { nickname: data.nickname, profile_img_url: data.profile_img_url, garmin_connected: data.garmin_connected });
+      navigate("/home", { replace: true });
+    } catch (err) {
+      const detail = (err as { detail?: unknown }).detail;
+      setError(typeof detail === "string" ? detail : "Non riesco a collegarmi. Riprova.");
+      setBusy(false);
     }
   };
 
-  if (isAuthenticated) return <Navigate to="/home" replace />;
-
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="glass rounded-2xl p-8 w-full max-w-sm">
-        <h2 className="text-white text-2xl font-bold mb-6 text-center">Accedi</h2>
-
-        <input
-          className="glass-input"
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <input
-          className="glass-input"
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-
-        {errorMessage && (
-          <p className="text-accent text-sm mb-3">{errorMessage}</p>
-        )}
-
-        <button onClick={handleLogin} className="btn-gradient w-full py-2 mt-1 mb-2">
-          Accedi
-        </button>
-
-        <div className="mt-6 text-center">
-          <p className="text-white/60 text-sm mb-3">Non hai ancora un account?</p>
-          <button
-            onClick={() => navigate("/register")}
-            className="text-white/80 border border-white/30 rounded-lg px-6 py-2 text-sm hover:bg-white/10 transition"
-          >
-            Registrati
-          </button>
-        </div>
-      </div>
-    </div>
+    <Screen height="max(290px, 42dvh)" art={<SmallScene light={create ? "alba" : "tramonto"} ids={SQUAD} />} bar={<BackButton to="/" />} head={<div className="r-head"><h1 className="r-title">{create ? "Si parte" : "Bentornati"}</h1></div>}>
+      <form className="r-form max-w-[440px] mx-auto" onSubmit={submit}>
+        {create && <Field label="Come ti chiamano"><input required maxLength={40} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} /></Field>}
+        <Field label="Email"><input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Password"><input type="password" required autoComplete={create ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        {error && <p className="r-err" role="alert">{error}</p>}
+        <button className="r-btn wide" disabled={busy}>{busy ? "Un attimo" : create ? "Crea account" : "Accedi"}</button>
+        <p className="r-note">{create ? "Hai già un account? " : "Prima volta qui? "}<Link className="font-semibold text-black underline underline-offset-4 inline-block py-2" to={create ? "/login" : "/register"} replace>{create ? "Accedi" : "Iscriviti"}</Link></p>
+      </form>
+    </Screen>
   );
 }
