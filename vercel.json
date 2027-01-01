@@ -14,7 +14,7 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/public/(.*)", "destination": "/$1" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ],
   "crons": [
     { "path": "/api/cron/concluded-events", "schedule": "0 23 * * *" }
