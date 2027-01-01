@@ -431,11 +431,14 @@ export class Scene {
   private still = prefersCalm();
   /** compact: testata bassa, orizzonte e sole più in alto */
   private compact: boolean;
+  /** pixel da lasciare sotto la strada */
+  private foot: number;
 
-  constructor(canvas: HTMLCanvasElement, { compact = false } = {}) {
+  constructor(canvas: HTMLCanvasElement, { compact = false, foot = 62 } = {}) {
     this.c = canvas;
     this.g = canvas.getContext("2d")!;
     this.compact = compact;
+    this.foot = foot;
     this.resize();
   }
   /** Massimo cinque corridori; chi arriva entra di corsa da sinistra, chi manca esce. */
@@ -580,16 +583,18 @@ export class Scene {
     this.t += this.still ? 0 : dt;
     this.dist = this.t * 150;
     this.zoom += (this.zoomTo - this.zoom) * (1 - Math.exp(-dt * 4.5));
-    const { g, W, H, pal, t, d } = this,
+    const { g, W, pal, t, d } = this,
       z = this.zoom,
-      road = H * 0.835;
+      // il foglio copre gli ultimi 34 px: la strada resta sempre sopra
+      road = Math.min(this.H * 0.835, this.H - this.foot),
+      H = road / 0.835;
     g.setTransform(d, 0, 0, d, 0, 0);
     const sky = g.createLinearGradient(0, 0, 0, H * 0.74);
     sky.addColorStop(0, css(pal.top));
     sky.addColorStop(0.6, css(pal.mid));
     sky.addColorStop(1, css(pal.low));
     g.fillStyle = sky;
-    g.fillRect(0, 0, W, H);
+    g.fillRect(0, 0, W, this.H);
     if (pal.night > 0.02)
       for (let i = 0; i < 70; i++) {
         const a = (0.35 + 0.65 * Math.abs(Math.sin(t * (0.5 + hash(i) * 1.4) + i))) * pal.night;
@@ -604,7 +609,7 @@ export class Scene {
     g.scale(z, z);
     g.translate(-W * 0.5, -road);
     const sx = pal.sx * W,
-      sy = this.compact ? pal.sy * H * 0.9 : Math.max(pal.sy * H, 198),
+      sy = this.compact ? Math.max(pal.sy * H * 0.9, this.H > 220 ? 150 : 0) : Math.max(pal.sy * H, 198),
       sr = 31 - pal.night * 8,
       glow = g.createRadialGradient(sx, sy, sr * 0.5, sx, sy, W * 0.62);
     glow.addColorStop(0, css(pal.sun, 0.85 - pal.night * 0.45));
@@ -632,14 +637,14 @@ export class Scene {
     for (let i = 0; i < 4; i++) {
       const span = W + 170,
         x = ((((hash(i + 20) * span * 1.7 - this.dist * (0.035 + i * 0.008)) % span) + span) % span) - 90;
-      this.cloud(x, (this.compact ? H * 0.3 : Math.max(H * 0.43, 190)) + H * hash(i + 5) * 0.13, 0.55 + hash(i) * 0.5);
+      this.cloud(x, (this.compact ? H * 0.46 : Math.max(H * 0.52, 190)) + H * hash(i + 5) * 0.13, 0.55 + hash(i) * 0.5);
     }
     if (pal.night < 0.5 && innerHeight > 720 && !this.compact) {
       g.strokeStyle = css(mix(pal.tree, pal.mid, 0.25), 1 - pal.night * 2);
       g.lineWidth = 1.6;
       g.lineCap = "round";
       for (let i = 0; i < 5; i++) {
-        const x = W * 0.16 + i * 13 + Math.sin(t * 0.4) * 22,
+        const x = W * 0.42 + i * 13 + Math.sin(t * 0.4) * 22,
           y = H * 0.46 + Math.abs(i - 2) * 6 + Math.sin(t + i) * 3,
           f = Math.sin(t * 8 + i) * 3;
         g.beginPath();
@@ -687,7 +692,7 @@ export class Scene {
     g.fillStyle = rd;
     g.fillRect(-W, road - 20, W * 3, 48);
     g.fillStyle = css(pal.ground);
-    g.fillRect(-W, road + 24, W * 3, H);
+    g.fillRect(-W, road + 24, W * 3, this.H);
     {
       const off = this.dist,
         a = Math.floor(off / 26) - 2;
@@ -701,7 +706,7 @@ export class Scene {
     }
     // squadra
     const n = this.squad.length,
-      S = Math.min(this.compact ? 0.82 : 1.24, W / 330, H / 260),
+      S = Math.min(this.compact ? 0.82 : 1.24, W / 330, H / 220),
       gap = Math.min(68 * S, (W - 74) / Math.max(1, n - 1)),
       order = [...Array(n).keys()].sort((a, b) => (a % 2) - (b % 2)).reverse();
     this.spots = [];
@@ -911,3 +916,6 @@ export class Route3D {
     g.fill();
   }
 }
+
+/** Colore del terreno, per continuare la scena sotto al canvas. */
+export const groundColor = (l: Light) => String(RAW[l].ground);
