@@ -1,10 +1,11 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import polyline from "@mapbox/polyline";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Footprints, Gauge, HeartPulse, Mountain, RotateCcw, Trophy, Zap } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Footprints, Gauge, HeartPulse, Mountain, MoveRight, RotateCcw, TrendingDown, TrendingUp, Trophy, Zap } from "lucide-react";
 import RouteMap, { type LatLng } from "./RouteMap";
 import RouteRelief, { type ReliefPoint } from "./RouteRelief";
 import { HR_ZONES, niceTicks, smooth, timeInZones } from "./aggregate";
+import { Bar, COLORS, Header, Kpis, Section, Tile, type Kpi } from "./ui";
 import { ColumnChart, LineChart, Pills, type Line } from "./charts";
 import {
   DASH, formatDuration, formatFullDate, formatKm, formatNumber, formatRate, rateFromSpeed, usesSpeed,
@@ -22,31 +23,39 @@ export default function RunView({ id, activities }: { id: number; activities: Ac
   const summary = data?.activity ?? activities.find((a) => a.id === id);
   const index = activities.findIndex((a) => a.id === id);
   const step = (i: number, label: string, icon: ReactNode) => (activities[i]
-    ? <Link className="an-step" to={`/analysis/${activities[i].id}`} aria-label={label} title={label}>{icon}</Link>
-    : <span className="an-step" aria-disabled="true">{icon}</span>);
+    ? <Link className="an-icon" to={`/analysis/${activities[i].id}`} aria-label={label} title={label}>{icon}</Link>
+    : <span className="an-icon" aria-disabled="true">{icon}</span>);
   return (
     <>
-      <header className="an-top">
-        <div>
-          <h1>{summary?.name ?? "Corsa"}</h1>
-          {summary && <p className="an-mut">{formatFullDate(summary.date)}</p>}
-        </div>
+      <Header key={data ? "pronta" : "attesa"} title={summary?.name ?? "Corsa"} subtitle={summary && formatFullDate(summary.date)} tabs={data ? sections(data) : []}>
         {index >= 0 && (
-          <nav aria-label="Cambia corsa">
+          <nav className="an-steps" aria-label="Cambia corsa">
             {step(index - 1, "Corsa precedente", <ChevronLeft />)}
             {step(index + 1, "Corsa successiva", <ChevronRight />)}
           </nav>
         )}
-      </header>
+      </Header>
       {data ? <Detail detail={data} activities={activities} onRetry={retry} /> : (
         <div className="an-card" role="status">
-          <h2>{error ? "Qualcosa è andato storto" : "Un attimo"}</h2>
+          <h3>{error ? "Qualcosa è andato storto" : "Un attimo"}</h3>
           <p className="an-mut">{error ?? "La prima apertura può richiedere qualche secondo."}</p>
-          {error && <button className="an-text" style={{ marginTop: 12 }} onClick={retry}>Riprova</button>}
+          {error && <button className="an-more" onClick={retry}>Riprova</button>}
         </div>
       )}
     </>
   );
+}
+
+/** Le sezioni che questa corsa può riempire: senza dati non c'è la voce nel menu. */
+function sections({ streams, analysis, splits }: ActivityDetail) {
+  return [
+    { id: "sintesi", label: "Sintesi", on: true },
+    { id: "lettura", label: "Com'è andata", on: Boolean(analysis?.notes.length) },
+    { id: "metro", label: "Metro per metro", on: Boolean(streams) },
+    { id: "sforzo", label: "Cuore e potenza", on: Boolean(streams) },
+    { id: "percorso", label: "Chilometri e salite", on: Boolean(streams && splits.length) },
+    { id: "legami", label: "Collega i dati", on: Boolean(streams) },
+  ].filter((s) => s.on);
 }
 
 const average = (values?: Series) => {
@@ -83,75 +92,87 @@ function Detail({ detail, activities, onRetry }: { detail: ActivityDetail; activ
   const hasRoute = route.length > 1;
 
   const improve = analysis?.improve ?? [];
+  const power = analysis?.power ?? null;
+  const facts: (Kpi | null)[] = [
+    { label: "Tempo", color: COLORS.time, value: formatDuration(a.duration_s) },
+    { label: speed ? "Velocità" : "Passo", color: COLORS.pace, value: formatRate(rateFromSpeed(a.avg_speed_mps, speed), speed) },
+    { label: "Dislivello", color: COLORS.climb, value: a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m` },
+    a.avg_hr == null ? null : { label: "Cuore", color: COLORS.heart, value: `${formatNumber(a.avg_hr)} bpm` },
+    power?.avg == null ? null : { label: "Potenza", color: COLORS.power, value: `${formatNumber(power.avg)} W` },
+    cadence == null ? null : { label: "Cadenza", color: COLORS.cadence, value: formatNumber(cadence) },
+  ];
   return (
-    <div className="an-tiles">
-      {detail.streams_error && (
-        <div className="an-card s12" role="status">
-          <h2>Mancano i dati metro per metro</h2>
-          <p className="an-mut" style={{ margin: "4px 0 10px" }}>{detail.streams_error}</p>
-          <button className="an-text" onClick={onRetry}>Riprova</button>
-        </div>
-      )}
-      <section className="an-hero an-tile an-run s8" data-light={lightAt(new Date(a.date))}>
-        <div className="an-run-lead">
+    <>
+      <Section id="sintesi" title="Sintesi">
+        <div className="an-hero an-run s8" data-light={lightAt(new Date(a.date))}>
           <p className="an-huge" aria-label={formatKm(a.distance_m, 2)}><b>{formatNumber(km, 1)}</b><small>km</small></p>
-          {hasRoute && <button className="an-glass" onClick={() => setPlay((n) => n + 1)} aria-label="Rivedi l'animazione del percorso"><RotateCcw /></button>}
+          {hasRoute && <button className="an-icon glass" onClick={() => setPlay((n) => n + 1)} aria-label="Rivedi l'animazione del percorso" title="Rivedi l'animazione"><RotateCcw /></button>}
+          {hasRoute && <RouteRelief points={track} heat={paint?.heat ?? null} at={at} span={span} play={play} />}
+          {hasRoute && paint && (
+            <div className="an-tools">
+              <span className="an-scale">{paint.low}<i />{paint.high}</span>
+              {paints.length > 1 && <Pills label="Colora il percorso per" options={paints} value={paint.id} onChange={setPaintId} />}
+            </div>
+          )}
         </div>
-        {hasRoute && <RouteRelief points={track} heat={paint?.heat ?? null} at={at} span={span} play={play} />}
-        {hasRoute && paint && (
-          <div className="an-tools">
-            <span className="an-scale">{paint.low}<i />{paint.high}</span>
-            {paints.length > 1 && <Pills className="small glass" label="Colora il percorso per" options={paints} value={paint.id} onChange={setPaintId} />}
-          </div>
+        <Kpis className="s4" items={facts.filter((f) => f != null)} />
+        {detail.streams_error && (
+          <Tile title="Mancano i dati metro per metro" subtitle={detail.streams_error}>
+            <button className="an-more" onClick={onRetry}>Riprova</button>
+          </Tile>
         )}
-      </section>
-      <dl className="an-kpis s4">
-        <Stat label="Tempo" value={formatDuration(a.duration_s)} />
-        <Stat label={speed ? "Velocità" : "Passo"} value={formatRate(rateFromSpeed(a.avg_speed_mps, speed), speed)} />
-        <Stat label="Dislivello" value={a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m`} />
-        {a.avg_hr != null && <Stat label="Cuore" value={`${formatNumber(a.avg_hr)} bpm`} />}
-        {analysis?.power?.avg != null && <Stat label="Potenza" value={`${formatNumber(analysis.power.avg)} W`} />}
-        {cadence != null && <Stat label="Cadenza" value={formatNumber(cadence)} />}
-      </dl>
+        {!streams && hasRoute && <div className="an-alone"><RouteMap route={route} marker={null} highlight={null} /></div>}
+      </Section>
+
       {analysis && analysis.notes.length > 0 && (
-        <section className={`an-notes ${improve.length ? "s8" : "s12"}`} aria-label="Com'è andata">
-          {analysis.notes.map((n) => <NoteCard key={n.kind} note={n} onSpan={setSpan} />)}
-        </section>
-      )}
-      {improve.length > 0 && (
-        <section className="an-card dark an-next s4">
-          <h2>La prossima volta</h2>
-          <ol>
-            {improve.map((n, i) => (
-              <li key={n.title}><b className="an-num">{i + 1}</b><h3>{n.title}</h3><p>{n.text}</p></li>
-            ))}
-          </ol>
-        </section>
-      )}
-      {streams && (
-        <div className={hasRoute ? "s8" : "s12"}>
-          <Panels streams={streams} adjusted={analysis?.adjusted_mps ?? null} speed={speed} hover={hover} onHover={setHover} span={span} />
-        </div>
-      )}
-      {hasRoute && (
-        <div className={`an-follow ${streams ? "s4" : "s12"}`}>
-          <RouteMap route={route} marker={marker} highlight={highlight} />
-          {streams && efforts.length > 0 && !speed && <Bibs efforts={efforts} onSpan={setSpan} />}
-        </div>
-      )}
-      {streams && (
-        <section className="an-card s7">
-          <div className="an-head">
-            <div><h2>Collega i dati</h2><p className="an-mut">Ogni punto è un tratto di circa 200 metri. Passaci sopra per vederlo sul percorso.</p></div>
+        <Section id="lettura" title="Com'è andata">
+          <div className={`an-card an-notes ${improve.length ? "s8" : "wide"}`}>
+            {analysis.notes.map((n) => <NoteRow key={n.kind} note={n} onSpan={setSpan} />)}
           </div>
-          <Links streams={streams} speed={speed} onSpan={setSpan} />
-        </section>
+          {improve.length > 0 && (
+            <section className="an-card dark an-next s4">
+              <h3>La prossima volta</h3>
+              <ol>
+                {improve.map((n, i) => (
+                  <li key={n.title}><b className="an-num">{i + 1}</b><div><h4>{n.title}</h4><p>{n.text}</p></div></li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </Section>
       )}
-      {streams && splits.length > 0 && <Splits splits={splits} speed={speed} onSpan={setSpan} />}
-      {streams?.heart_rate && <Heart streams={streams} activities={activities} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} />}
-      {streams && (analysis?.power ? <PowerCard power={analysis.power} streams={streams} splits={splits} onSpan={setSpan} /> : !speed && <NoPower />)}
-      {analysis && analysis.terrain.length > 1 && <Ground terrain={analysis.terrain} adjusted={analysis.adjusted_avg_mps} />}
-    </div>
+
+      {streams && (
+        <>
+          <Section id="metro" title="Metro per metro">
+            <Panels className={hasRoute ? "s8" : ""} streams={streams} adjusted={analysis?.adjusted_mps ?? null} speed={speed} hover={hover} onHover={setHover} span={span} />
+            {hasRoute && (
+              <div className="an-column s4">
+                <RouteMap route={route} marker={marker} highlight={highlight} />
+                {efforts.length > 0 && !speed && <Efforts efforts={efforts} onSpan={setSpan} />}
+              </div>
+            )}
+          </Section>
+          <Section id="sforzo" title="Cuore e potenza">
+            {streams.heart_rate
+              ? <Heart streams={streams} activities={activities} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} wide={!power} />
+              : <Tile className={power ? "s6" : "s8"} title="Cuore"><p className="an-mut">Questa uscita è stata registrata senza battito.</p></Tile>}
+            {power ? <PowerCard power={power} streams={streams} splits={splits} onSpan={setSpan} /> : <NoPower />}
+          </Section>
+          {splits.length > 0 && (
+            <Section id="percorso" title="Chilometri e salite">
+              <Splits splits={splits} speed={speed} onSpan={setSpan} />
+              {analysis && analysis.terrain.length > 1 && <Ground terrain={analysis.terrain} adjusted={analysis.adjusted_avg_mps} />}
+            </Section>
+          )}
+          <Section id="legami" title="Collega i dati">
+            <Tile title="Cosa influenza cosa" subtitle="Ogni punto è un tratto di circa 200 metri">
+              <Links streams={streams} speed={speed} onSpan={setSpan} />
+            </Tile>
+          </Section>
+        </>
+      )}
+    </>
   );
 }
 
@@ -199,14 +220,14 @@ function Links({ streams, speed, onSpan }: { streams: Streams; speed: boolean; o
   const rows = useMemo(() => stretches(streams, speed), [streams, speed]);
   const measures = useMemo<Measure<Stretch>[]>(() => [
     {
-      id: "pace", label: speed ? "Velocità" : "Passo", get: (s) => s.pace, invert: !speed, time: !speed,
+      id: "pace", color: COLORS.pace, label: speed ? "Velocità" : "Passo", get: (s) => s.pace, invert: !speed, time: !speed,
       format: (v) => formatRate(v, speed), axis: speed ? undefined : formatDuration,
       more: speed ? "Quando vai più forte" : "Quando vai più piano", up: speed ? "vai più forte" : "vai più piano", down: speed ? "vai più piano" : "vai più forte",
     },
-    { id: "heart", label: "Cuore", get: (s) => s.heart, format: (v) => `${formatNumber(v)} bpm`, more: "Con più battiti", up: "il cuore sale", down: "il cuore scende" },
-    { id: "power", label: "Potenza", get: (s) => s.power, format: (v) => `${formatNumber(v)} W`, more: "Con più watt", up: "la potenza sale", down: "la potenza scende" },
-    { id: "grade", label: "Pendenza", get: (s) => s.grade, format: (v) => `${formatNumber(v, 1)}%`, axis: (v) => `${formatNumber(v, v % 1 ? 1 : 0)}%`, more: "Dove la strada sale di più", up: "la pendenza cresce", down: "la pendenza cala" },
-    { id: "cadence", label: "Cadenza", get: (s) => s.cadence, format: (v) => `${formatNumber(v)} passi/min`, axis: (v) => formatNumber(v), more: "Con più passi al minuto", up: "la cadenza sale", down: "la cadenza scende" },
+    { id: "heart", color: COLORS.heart, label: "Cuore", get: (s) => s.heart, format: (v) => `${formatNumber(v)} bpm`, more: "Con più battiti", up: "il cuore sale", down: "il cuore scende" },
+    { id: "power", color: COLORS.power, label: "Potenza", get: (s) => s.power, format: (v) => `${formatNumber(v)} W`, more: "Con più watt", up: "la potenza sale", down: "la potenza scende" },
+    { id: "grade", color: COLORS.climb, label: "Pendenza", get: (s) => s.grade, format: (v) => `${formatNumber(v, 1)}%`, axis: (v) => `${formatNumber(v, v % 1 ? 1 : 0)}%`, more: "Dove la strada sale di più", up: "la pendenza cresce", down: "la pendenza cala" },
+    { id: "cadence", color: COLORS.cadence, label: "Cadenza", get: (s) => s.cadence, format: (v) => `${formatNumber(v)} passi/min`, axis: (v) => formatNumber(v), more: "Con più passi al minuto", up: "la cadenza sale", down: "la cadenza scende" },
     { id: "km", label: "Punto della corsa", get: (s) => s.from, format: (v) => `km ${formatNumber(v / 1000, 1)}`, axis: (v) => `km ${formatNumber(v / 1000)}`, more: "Andando avanti nella corsa", up: "sei più avanti nella corsa", down: "sei più indietro nella corsa" },
   ], [speed]);
   return (
@@ -217,10 +238,6 @@ function Links({ streams, speed, onSpan }: { streams: Streams; speed: boolean; o
       caution="Vale per questa corsa, non dice qual è la causa."
     />
   );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return <div><dt>{label}</dt><dd className="an-num">{value}</dd></div>;
 }
 
 const spanProps = (span: Span, onSpan: (s: Span | null) => void) => ({
@@ -257,12 +274,12 @@ const NOTE_ICONS: Record<string, typeof Zap> = {
   passo: Gauge, cuore: HeartPulse, salita: Mountain, cadenza: Footprints, potenza: Zap, confronto: Trophy, efficienza: ArrowUpRight,
 };
 
-function NoteCard({ note, onSpan }: { note: Note; onSpan: (s: Span | null) => void }) {
+function NoteRow({ note, onSpan }: { note: Note; onSpan: (s: Span | null) => void }) {
   const Icon = NOTE_ICONS[note.kind] ?? Gauge;
   return (
     <article className={`an-note ${note.tone}`} {...(note.span ? spanProps(note.span, onSpan) : {})}>
       <i><Icon /></i>
-      <div><h3>{note.title}</h3><p>{note.text}</p></div>
+      <div><h4>{note.title}</h4><p>{note.text}</p></div>
       {note.value && <b className="an-num">{note.value}</b>}
     </article>
   );
@@ -281,105 +298,93 @@ function PowerCard({ power, streams, splits, onSpan }: { power: Power; streams: 
     return { label: String(s.index), value: average(inside) ?? 0 };
   }), [splits, streams]);
   return (
-    <section className="an-card s6">
-      <div className="an-head">
-        <div><h2>Quanta potenza hai messo</h2><p className="an-mut">I watt medi più alti che hai tenuto senza fermarti.</p></div>
-      </div>
-      <div className="an-trio">
-        <Big label="Media" value={`${formatNumber(power.avg)} W`} />
-        <Big label="Massima" value={`${formatNumber(power.max)} W`} />
-        {power.first != null && power.second != null && <Big label="Prima e seconda metà" value={`${formatNumber(power.first)} / ${formatNumber(power.second)} W`} />}
-      </div>
-      <div ref={ref} className={seen ? "in" : ""}>
+    <Tile className="s6" title="Potenza" subtitle="Media di ogni chilometro">
+      <Trio items={[
+        ["Media", `${formatNumber(power.avg)} W`], ["Massima", `${formatNumber(power.max)} W`],
+        power.first != null && power.second != null ? ["Prima e seconda metà", `${formatNumber(power.first)} / ${formatNumber(power.second)} W`] : null,
+      ]} />
+      {perKm.length > 1 && (
+        <ColumnChart
+          label="Potenza media per chilometro" height={176} data={perKm} color={COLORS.power}
+          formatY={(v) => `${formatNumber(v)} W`}
+          tooltip={(i) => <><b className="an-num">{formatNumber(perKm[i].value)} W</b><div>Chilometro {perKm[i].label}</div></>}
+        />
+      )}
+      <h4 className="an-sub">Valori migliori</h4>
+      <div ref={ref} className={`an-rows-list ${seen ? "in" : ""}`}>
         {power.best.map((b, i) => (
-          <div key={b.seconds} className="an-split" style={{ gridTemplateColumns: "92px minmax(0, 1fr)" }} {...spanProps([b.start_m, b.end_m], onSpan)}>
-            <span style={{ fontSize: 16, textAlign: "left" }}>{minutes(b.seconds)}</span>
-            <u className="an-num an-slide" style={{ width: `${(b.watts / top) * 100}%`, "--d": `${i * 0.08}s` } as CSSProperties}>{formatNumber(b.watts)} W</u>
+          <div key={b.seconds} className="an-row" {...spanProps([b.start_m, b.end_m], onSpan)}>
+            <span>{minutes(b.seconds)}</span>
+            <span><Bar share={b.watts / top} color={COLORS.power} delay={i * 0.08}>{formatNumber(b.watts)} W</Bar></span>
           </div>
         ))}
       </div>
-      {perKm.length > 1 && (
-        <>
-          <h3 className="an-sub">Chilometro per chilometro</h3>
-          <ColumnChart
-            label="Potenza media per chilometro" height={190} data={perKm}
-            formatValue={(v) => formatNumber(v)} formatY={(v) => `${formatNumber(v)} W`}
-            tooltip={(i) => <><b className="an-num">{formatNumber(perKm[i].value)} W</b><div>Chilometro {perKm[i].label}</div></>}
-          />
-        </>
-      )}
-    </section>
+    </Tile>
   );
 }
 
 function NoPower() {
   return (
-    <section className="an-card s6">
-      <h2>La potenza qui non c'è</h2>
-      <p className="an-mut" style={{ marginTop: 6 }}>
-        Questa uscita è stata registrata senza watt. Li misurano alcuni orologi Garmin dal polso, oppure una fascia o un sensore compatibile.
-        Se il tuo può farlo, attivala nelle impostazioni della corsa e dalla prossima uscita la trovi qui.
+    <Tile className="s4" title="Potenza" subtitle="Non registrata in questa uscita">
+      <p className="an-mut">
+        I watt li misurano alcuni orologi Garmin dal polso, oppure una fascia o un sensore compatibile.
+        Se il tuo può farlo, attiva la potenza nelle impostazioni della corsa e dalla prossima uscita la trovi qui.
       </p>
-    </section>
+    </Tile>
   );
 }
 
 const GROUND = {
-  salita: { label: "In salita", background: "linear-gradient(120deg,#c8371a,#8f2440)" },
-  piano: { label: "In piano", background: "linear-gradient(120deg,#1565a5,#14566f)" },
-  discesa: { label: "In discesa", background: "linear-gradient(120deg,#23747a,#0e3d42)" },
+  salita: { label: "Salita", Icon: TrendingUp },
+  piano: { label: "Piano", Icon: MoveRight },
+  discesa: { label: "Discesa", Icon: TrendingDown },
 };
 
 function Ground({ terrain, adjusted }: { terrain: Terrain[]; adjusted: number | null }) {
   return (
-    <section className="an-card s12">
-      <div className="an-head">
-        <div>
-          <h2>Come reagisci al percorso</h2>
-          <p className="an-mut">
-            Il passo equivalente dice quanto saresti andato forte in piano, con lo stesso sforzo. Salita e discesa contano dal 2% di pendenza.
-            {adjusted != null && ` Su tutta la corsa: ${formatRate(1000 / adjusted, false)}.`}
-          </p>
-        </div>
-      </div>
+    <Tile title="Salita, piano e discesa" subtitle="Salita e discesa contano dal 2% di pendenza">
       <div className="an-ground">
-        {terrain.map((t) => (
-          <div key={t.name} style={{ background: GROUND[t.name].background }}>
-            <h3 style={{ fontWeight: 700 }}>{GROUND[t.name].label}, {formatKm(t.distance_m)}</h3>
-            <dl>
-              <div><dt>Passo</dt><dd className="an-num">{formatRate(1000 / t.speed_mps, false)}</dd></div>
-              {t.name !== "piano" && <div><dt>Equivalente in piano</dt><dd className="an-num">{formatRate(1000 / t.adjusted_mps, false)}</dd></div>}
-              {t.avg_hr != null && <div><dt>Cuore</dt><dd className="an-num">{formatNumber(t.avg_hr)} bpm</dd></div>}
-              {t.avg_power != null && <div><dt>Potenza</dt><dd className="an-num">{formatNumber(t.avg_power)} W</dd></div>}
-            </dl>
-          </div>
-        ))}
+        {terrain.map((t) => {
+          const { label, Icon } = GROUND[t.name];
+          return (
+            <div key={t.name}>
+              <h4><Icon />{label}<span className="an-mut">{formatKm(t.distance_m)}</span></h4>
+              <dl>
+                <div><dt>Passo</dt><dd className="an-num">{formatRate(1000 / t.speed_mps, false)}</dd></div>
+                <div><dt>Come in piano a</dt><dd className="an-num">{formatRate(1000 / t.adjusted_mps, false)}</dd></div>
+                {t.avg_hr != null && <div><dt>Cuore</dt><dd className="an-num">{formatNumber(t.avg_hr)} bpm</dd></div>}
+                {t.avg_power != null && <div><dt>Potenza</dt><dd className="an-num">{formatNumber(t.avg_power)} W</dd></div>}
+              </dl>
+            </div>
+          );
+        })}
       </div>
-    </section>
+      <p className="an-mut an-foot">
+        "Come in piano a" è il passo che avresti tenuto in piano con lo stesso sforzo.
+        {adjusted != null && ` Su tutta la corsa: ${formatRate(1000 / adjusted, false)}.`}
+      </p>
+    </Tile>
   );
 }
 
-const Big = ({ label, value }: { label: string; value: string }) => (
-  <div><span className="an-mut">{label}</span><b className="an-num">{value}</b></div>
+const Trio = ({ items }: { items: ([string, string] | null)[] }) => (
+  <dl className="an-trio">
+    {items.filter((i) => i != null).map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="an-num">{value}</dd></div>)}
+  </dl>
 );
 
-function Bibs({ efforts, onSpan }: { efforts: BestEffort[]; onSpan: (s: Span | null) => void }) {
+function Efforts({ efforts, onSpan }: { efforts: BestEffort[]; onSpan: (s: Span | null) => void }) {
   return (
-    <section aria-label="I tuoi tratti più veloci">
-      <div className="an-bibs">
-        {efforts.map((e, i) => (
-          <div
-            key={e.distance_m} className="an-bib" style={{ "--d": `${-i * 0.9}s` } as CSSProperties}
-            {...spanProps([e.start_m, e.start_m + e.distance_m], onSpan)}
-          >
-            <i /><i />
-            <span style={{ fontWeight: 600 }}>{effortName(e.distance_m)}</span>
-            <b className="an-num">{formatDuration(e.duration_s)}</b>
-            <span className="an-mut">{formatRate(e.pace_s_km, false)}, dal km {formatNumber(e.start_m / 1000, 1)}</span>
+    <Tile title="Tratti più veloci" subtitle="Passaci sopra per vederli sulla mappa">
+      <div className="an-efforts">
+        {efforts.map((e) => (
+          <div key={e.distance_m} {...spanProps([e.start_m, e.start_m + e.distance_m], onSpan)}>
+            <span><strong>{effortName(e.distance_m)}</strong><em className="an-mut">dal km {formatNumber(e.start_m / 1000, 1)}</em></span>
+            <span><b className="an-num">{formatDuration(e.duration_s)}</b><em className="an-mut">{formatRate(e.pace_s_km, false)}</em></span>
           </div>
         ))}
       </div>
-    </section>
+    </Tile>
   );
 }
 
@@ -387,46 +392,38 @@ function Splits({ splits, speed, onSpan }: { splits: Split[]; speed: boolean; on
   const { ref, seen } = useSeen<HTMLDivElement>();
   const full = splits.filter((s) => s.distance_m > 999);
   const fastest = Math.min(...(full.length ? full : splits).map((s) => s.pace_s_km));
-  const has = (key: "elevation_gain_m" | "avg_hr") => splits.some((s) => s[key] != null);
+  const half = Math.ceil(splits.length / 2);
+  const columns = splits.length > 5 ? [splits.slice(0, half), splits.slice(half)] : [splits];
   return (
-    <section className="an-card s5 an-splits">
-      <div className="an-head">
-        <div><h2>Chilometro per chilometro</h2><p className="an-mut">Barra più lunga, più veloce.</p></div>
-      </div>
-      <div ref={ref} className={seen ? "in" : ""} role="list">
-        <div className="an-split an-mut" aria-hidden="true">
-          <span /><span />
-          <span className="an-split-info">
-            {has("elevation_gain_m") && <span className="an-wide">Salita</span>}
-            {has("avg_hr") && <span>Cuore</span>}
-          </span>
-        </div>
-        {splits.map((s, i) => {
-          const best = s.pace_s_km === fastest && full.length > 1;
-          return (
-            <div
-              key={s.index} role="listitem" className={`an-split ${best ? "best" : ""}`}
-              {...spanProps([s.start_m, s.start_m + s.distance_m], onSpan)}
-            >
-              <span className="an-num">{s.distance_m >= 950 ? s.index : formatNumber(s.distance_m / 1000, 1)}</span>
-              {/* lunghezza proporzionale alla velocità: il chilometro più veloce riempie la riga */}
-              <u className="an-num an-slide" style={{ width: `${Math.min(100, (fastest / s.pace_s_km) * 100)}%`, "--d": `${Math.min(i * 0.04, 0.8)}s` } as CSSProperties}>
-                {formatRate(rateFromSpeed(1000 / s.pace_s_km, speed), speed)}{best && <span className="an-wide">, il migliore</span>}
-              </u>
-              <span className="an-split-info">
-                {has("elevation_gain_m") && <span className="an-wide">{formatNumber(s.elevation_gain_m)} m</span>}
-                {has("avg_hr") && <span>{formatNumber(s.avg_hr)}</span>}
-              </span>
+    <Tile title="Chilometro per chilometro" subtitle="Barra più lunga, più veloce. In nero il migliore">
+      <div ref={ref} className={`an-splits ${seen ? "in" : ""}`}>
+        {columns.map((column) => (
+          <div key={column[0].index}>
+            <div className="an-split an-mut" aria-hidden="true"><span>Km</span><span>{speed ? "Velocità" : "Passo"}</span><span>Salita</span><span>Cuore</span></div>
+            <div role="list">
+              {column.map((s, i) => (
+                <div key={s.index} role="listitem" className="an-split" {...spanProps([s.start_m, s.start_m + s.distance_m], onSpan)}>
+                  <span>{s.distance_m >= 950 ? s.index : formatNumber(s.distance_m / 1000, 1)}</span>
+                  {/* lunghezza proporzionale alla velocità: il chilometro più veloce riempie la riga */}
+                  <span>
+                    <Bar share={fastest / s.pace_s_km} color={s.pace_s_km === fastest && full.length > 1 ? "var(--ink)" : COLORS.pace} delay={i * 0.03}>
+                      {formatRate(rateFromSpeed(1000 / s.pace_s_km, speed), speed)}
+                    </Bar>
+                  </span>
+                  <span>{s.elevation_gain_m == null ? DASH : `${formatNumber(s.elevation_gain_m)} m`}</span>
+                  <span>{formatNumber(s.avg_hr)}</span>
+                </div>
+              ))}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
-    </section>
+    </Tile>
   );
 }
 
-function Panels({ streams, adjusted, speed, hover, onHover, span }: {
-  streams: Streams; adjusted: number[] | null; speed: boolean; hover: number | null; onHover: (i: number | null) => void; span: Span | null;
+function Panels({ className, streams, adjusted, speed, hover, onHover, span }: {
+  className: string; streams: Streams; adjusted: number[] | null; speed: boolean; hover: number | null; onHover: (i: number | null) => void; span: Span | null;
 }) {
   const { xs, ticks, panels } = useMemo(() => {
     const xs = streams.distance_m.map((d) => d - streams.distance_m[0]);
@@ -437,28 +434,28 @@ function Panels({ streams, adjusted, speed, hover, onHover, span }: {
     const panels: { title: string; line: Line; extra?: Line; format: (v: number) => string; axis: (v: number) => string; pace?: boolean; tight?: boolean }[] = [];
     if (moving) panels.push({
       title: speed ? "Velocità" : "Passo", pace: !speed,
-      line: { ys: moving.map((v) => rateFromSpeed(v, speed)), color: "#ff8a3c", to: "#ff4b2b" },
-      extra: adjusted ? { ys: smooth(adjusted, 6).map((v) => (v != null && v > 0.5 ? rateFromSpeed(v, false) : null)), color: "#9a9aa6" } : undefined,
+      line: { ys: moving.map((v) => rateFromSpeed(v, speed)), color: COLORS.pace },
+      extra: adjusted ? { ys: smooth(adjusted, 6).map((v) => (v != null && v > 0.5 ? rateFromSpeed(v, false) : null)), color: "#b4b4c0" } : undefined,
       format: (v) => formatRate(v, speed), axis: speed ? plain : formatDuration,
     });
     if (streams.altitude_m) panels.push({
-      title: "Quota", line: { ys: streams.altitude_m, color: "#2f8287", area: true }, format: unit("m"), axis: plain,
+      title: "Quota", line: { ys: streams.altitude_m, color: COLORS.climb, area: true }, format: unit("m"), axis: plain,
     });
     if (streams.heart_rate) panels.push({
-      title: "Cuore", line: { ys: streams.heart_rate, color: "#d6336c" }, format: unit("bpm"), axis: plain,
+      title: "Cuore", line: { ys: streams.heart_rate, color: COLORS.heart }, format: unit("bpm"), axis: plain,
     });
     if (streams.power_w) panels.push({
-      title: "Potenza", line: { ys: smooth(streams.power_w, 6), color: "#7a4fd0" }, format: unit("W"), axis: plain,
+      title: "Potenza", line: { ys: smooth(streams.power_w, 6), color: COLORS.power }, format: unit("W"), axis: plain,
     });
     if (streams.cadence_spm) panels.push({
-      title: "Cadenza", line: { ys: smooth(streams.cadence_spm, 6).map((v) => v || null), color: "#1673bd" }, format: unit("passi/min"), axis: plain,
+      title: "Cadenza", line: { ys: smooth(streams.cadence_spm, 6).map((v) => v || null), color: COLORS.cadence }, format: unit("passi/min"), axis: plain,
     });
     if (streams.cadence_spm && streams.speed_mps) {
       // metri per passo = metri al minuto / passi al minuto
       const steps = streams.cadence_spm, mps = streams.speed_mps;
       const stride = steps.map((c, i) => (c != null && c > 120 && mps[i] != null ? (mps[i] * 60) / c : null));
       if (!speed && stride.some((v) => v != null)) panels.push({
-        title: "Lunghezza del passo", line: { ys: smooth(stride, 6), color: "#b0680a" }, format: (v) => `${formatNumber(v, 2)} m`, axis: (v) => formatNumber(v, 2), tight: true,
+        title: "Lunghezza del passo", line: { ys: smooth(stride, 6), color: COLORS.stride }, format: (v) => `${formatNumber(v, 2)} m`, axis: (v) => formatNumber(v, 2), tight: true,
       });
     }
     const ticks = niceTicks(0, xs[xs.length - 1] / 1000, 8).map((v) => ({ value: v * 1000, label: formatNumber(v, v % 1 ? 1 : 0) }));
@@ -470,22 +467,21 @@ function Panels({ streams, adjusted, speed, hover, onHover, span }: {
   const shown = panels.filter((p) => !hidden.includes(p.title));
 
   return (
-    <section className="an-card" style={{ height: "100%" }}>
-      <div className="an-head">
-        <h2>Metro per metro</h2>
-        <p className="an-mut" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {hover == null ? "Passa sui grafici per rivivere la corsa"
-            : `Km ${formatNumber(xs[hover] / 1000, 2)}, dopo ${formatDuration(streams.time_s[hover] - streams.time_s[0])}`}
-        </p>
-      </div>
-      <div className="an-ask" role="group" aria-label="Misure da mostrare">
-        {panels.map((p) => <button key={p.title} aria-pressed={!hidden.includes(p.title)} onClick={() => toggle(p.title)}>{p.title}</button>)}
+    <Tile
+      className={className} title="I grafici della corsa"
+      subtitle={hover == null ? "Passaci sopra: il punto si muove anche sulla mappa"
+        : `Km ${formatNumber(xs[hover] / 1000, 2)}, dopo ${formatDuration(streams.time_s[hover] - streams.time_s[0])}`}
+    >
+      <div className="an-toggles" role="group" aria-label="Misure da mostrare">
+        {panels.map((p) => (
+          <button key={p.title} aria-pressed={!hidden.includes(p.title)} onClick={() => toggle(p.title)}><i style={{ background: p.line.color }} />{p.title}</button>
+        ))}
       </div>
       {shown.map((p) => {
         const value = hover == null ? null : p.line.ys[hover];
         return (
           <div key={p.title} className="an-panel">
-            <header><span>{p.title}{p.extra && <span className="an-mut" style={{ fontWeight: 400 }}><i className="an-key" style={{ background: p.extra.color, marginLeft: 14 }} />Equivalente in piano</span>}</span>{hover != null && <b className="an-num">{value == null ? DASH : p.format(value)}</b>}</header>
+            <header><span>{p.title}{p.extra && <span className="an-mut" style={{ fontWeight: 400 }}><i className="an-key" style={{ background: p.extra.color, marginLeft: 14 }} />come in piano</span>}</span>{hover != null && <b className="an-num">{value == null ? DASH : p.format(value)}</b>}</header>
             <LineChart
               label={`${p.title} per chilometro`} xs={xs} lines={p.extra ? [p.extra, p.line] : [p.line]} tight={p.tight} xTicks={ticks} formatY={p.axis}
               invert={p.pace} time={p.pace} robust={p.title !== "Quota"} height={132}
@@ -494,15 +490,15 @@ function Panels({ streams, adjusted, speed, hover, onHover, span }: {
           </div>
         );
       })}
-    </section>
+    </Tile>
   );
 }
 
 const HR_MAX_KEY = "analysis.hrMax";
 // Una sola tinta che si scalda: la zona più intensa è la più scura
-const ZONE_COLORS = ["#ffc08a", "#ff9f5f", "#ff7a42", "#ef4423", "#a8230f"];
+const ZONE_COLORS = ["#eeb4c8", "#e07fa3", "#d14f80", "#b01f55", "#720f36"];
 
-function Heart({ streams, activities, drift, avg, max }: { streams: Streams; activities: ActivitySummary[]; drift: number | null; avg: number | null; max: number | null }) {
+function Heart({ streams, activities, drift, avg, max, wide }: { wide: boolean; streams: Streams; activities: ActivitySummary[]; drift: number | null; avg: number | null; max: number | null }) {
   const { ref, seen } = useSeen<HTMLDivElement>();
   // Senza valore impostato si usa la FC più alta registrata nelle attività già aperte
   const [saved, setSaved] = useState(() => localStorage.getItem(HR_MAX_KEY) ?? "");
@@ -518,43 +514,36 @@ function Heart({ streams, activities, drift, avg, max }: { streams: Streams; act
   const most = Math.max(...seconds) || 1;
 
   return (
-    <section className="an-card s6">
-      <div className="an-head">
-        <div>
-          <h2>Dove ha lavorato il cuore</h2>
-          <p className="an-mut">
-            {custom ? "In base alla tua frequenza massima." : `Stima su ${formatNumber(observed)} bpm, il massimo registrato.`}
-          </p>
-        </div>
-        <label className="an-mut">
-          La tua massima{" "}
+    <Tile
+      className={`${wide ? "s8" : "s6"} an-heart`} title="Cuore"
+      subtitle={custom ? "Zone sulla tua frequenza massima" : "Zone sul massimo registrato"}
+      action={
+        <label className="an-field">La tua massima
           <input
-            className="an-input" type="number" min={120} max={230} placeholder={formatNumber(observed)} value={saved}
+            type="number" min={120} max={230} placeholder={formatNumber(observed)} value={saved}
             onChange={(e) => { setSaved(e.target.value); localStorage.setItem(HR_MAX_KEY, e.target.value); }}
           />
         </label>
-      </div>
-      <div className="an-trio">
-        <Big label="Media" value={`${formatNumber(avg)} bpm`} />
-        <Big label="Massima" value={`${formatNumber(max)} bpm`} />
-        {drift != null && <Big label="Deriva" value={`${formatNumber(Math.max(drift, 0))}%`} />}
-      </div>
-      {drift != null && (
-        <p className="an-mut" style={{ margin: "-8px 0 16px" }}>
-          La deriva dice quanto in più lavora il cuore, a parità di sforzo, nella seconda parte. Sotto il 5% è un buon segno.
-        </p>
-      )}
-      <div ref={ref} className={seen ? "in" : ""}>
+      }
+    >
+      <Trio items={[
+        ["Media", `${formatNumber(avg)} bpm`], ["Massima", `${formatNumber(max)} bpm`],
+        drift == null ? null : ["Deriva", `${formatNumber(Math.max(drift, 0))}%`],
+      ]} />
+      <div ref={ref} className={`an-rows-list ${seen ? "in" : ""}`}>
         {HR_ZONES.map((z, i) => (
-          <div key={z.name} className="an-zone">
-            <span><b>{z.label}</b><br /><span className="an-mut">{zoneRange(z, maxHr)} bpm</span></span>
-            <span>{seconds[i] > 0 && <u className="an-slide" style={{ width: `${(seconds[i] / most) * 100}%`, background: ZONE_COLORS[i], "--d": `${i * 0.08}s` } as CSSProperties} />}</span>
+          <div key={z.name} className="an-row zone">
+            <span><strong>{z.label}</strong><em className="an-mut">{zoneRange(z, maxHr)} bpm</em></span>
+            <span>{seconds[i] > 0 && <Bar share={seconds[i] / most} color={ZONE_COLORS[i]} delay={i * 0.08} />}</span>
             <span>{formatDuration(seconds[i])}</span>
-            <span className="an-num">{formatNumber((seconds[i] / total) * 100)}%</span>
+            <b className="an-num">{formatNumber((seconds[i] / total) * 100)}%</b>
           </div>
         ))}
       </div>
-    </section>
+      {drift != null && (
+        <p className="an-mut an-foot">La deriva dice quanto in più lavora il cuore, a parità di sforzo, nella seconda parte. Sotto il 5% è un buon segno.</p>
+      )}
+    </Tile>
   );
 }
 

@@ -2,6 +2,8 @@
 export type Measure<T> = {
   id: string;
   label: string;
+  /** Tinta della misura, la stessa del resto della pagina. */
+  color?: string;
   get: (row: T) => number | null | undefined;
   format: (v: number) => string;
   axis?: (v: number) => string;

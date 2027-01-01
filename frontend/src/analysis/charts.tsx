@@ -1,7 +1,9 @@
 import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ChartLine, Table2 } from "lucide-react";
 import { niceTicks } from "./aggregate";
 import { useSeen, useWidth } from "./motion";
 import type { Series } from "./types";
+import { Tile } from "./ui";
 
 const M = { top: 10, right: 14, bottom: 24, left: 52 };
 
@@ -20,83 +22,66 @@ const moveIndex = (e: KeyboardEvent, current: number | null, count: number) => {
 type ColumnProps = {
   label: string;
   data: { label: string; value: number }[];
-  /** Testo dentro la barra, quando ci sta. */
-  formatValue: (v: number) => string;
   formatY: (v: number) => string;
   tooltip: (i: number) => ReactNode;
+  color: string;
   /** Ultima colonna = periodo in corso. */
   current?: boolean;
   height?: number;
 };
 
-const STUB = 10;
-
-export function ColumnChart({ label, data, formatValue, formatY, tooltip, current, height = 300 }: ColumnProps) {
+export function ColumnChart({ label, data, formatY, tooltip, color, current, height = 260 }: ColumnProps) {
   const { ref, width } = useWidth();
   const { ref: seenRef, seen } = useSeen<HTMLDivElement>();
-  const gradient = useId();
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(...data.map((d) => d.value), 0) || 1;
-  const wide = width / data.length >= 46; // c'è posto per il valore dentro la barra
-  const left = wide ? 0 : M.left;
-  const innerW = Math.max(width - left, 0);
-  const innerH = height - M.top - 28;
+  const ticks = niceTicks(0, Math.max(...data.map((d) => d.value), 0) || 1, 4);
+  // Una tacca in più se la colonna più alta supera di parecchio l'ultima
+  const highest = Math.max(...data.map((d) => d.value), 0), top = ticks[ticks.length - 1];
+  if (ticks.length > 1 && highest - top > ticks[1] * 0.25) ticks.push(top + ticks[1]);
+  const max = Math.max(ticks[ticks.length - 1], highest) || 1;
+  // Spazio per le etichette quanto serve: con numeri corti le colonne si allargano
+  const left = Math.max(...ticks.map((t) => formatY(t).length)) * 8 + 14;
+  const innerW = Math.max(width - left, 0), innerH = height - M.top - M.bottom;
   const band = innerW / data.length;
-  const barW = Math.min(76, Math.max(band - (wide ? 9 : 3), 2));
+  const barW = Math.min(40, Math.max(band * 0.68, 2));
   const y = (v: number) => M.top + innerH * (1 - v / max);
-  const every = Math.ceil(data.length / Math.max(1, Math.floor(innerW / 76)));
+  const every = Math.ceil(data.length / Math.max(1, Math.floor(innerW / (Math.max(...data.map((d) => d.label.length)) * 7 + 6))));
   const last = data.length - 1;
-
   return (
     <div ref={seenRef} className={seen ? "in" : ""}>
       <div className="an-chart" ref={ref}>
         {width > 0 && (
           <svg
             height={height} role="img" aria-label={label} tabIndex={0}
-            onPointerLeave={() => setHover(null)}
-            onBlur={() => setHover(null)}
+            onPointerLeave={() => setHover(null)} onBlur={() => setHover(null)}
             onKeyDown={(e) => { const i = moveIndex(e, hover, data.length); if (i !== undefined) setHover(i); }}
           >
-            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--hot-2)" /><stop offset="1" stopColor="var(--hot)" />
-            </linearGradient>
-            {!wide && niceTicks(0, max, 4).map((t) => (
+            {ticks.map((t) => (
               <g key={t}>
                 <line x1={left} x2={width} y1={y(t)} y2={y(t)} stroke="var(--line)" />
                 <text x={left - 10} y={y(t) + 4} textAnchor="end">{formatY(t)}</text>
               </g>
             ))}
             {data.map((d, i) => {
-              const x = left + band * i + (band - barW) / 2;
-              const h = d.value > 0 ? Math.max(innerH * (d.value / max), 4) : STUB;
-              const top = M.top + innerH - h;
-              const radius = Math.min(wide ? 14 : 5, barW / 2, h / 2);
+              const h = d.value > 0 ? Math.max(M.top + innerH - y(d.value), 3) : 0;
               return (
-                <g key={i} style={{ "--d": `${Math.min(i * 0.05, 0.9)}s` } as CSSProperties}>
-                  <rect
-                    className={d.value > 0 ? "an-col" : undefined}
-                    x={x} y={top} width={barW} height={h} rx={radius}
-                    fill={d.value > 0 ? `url(#${gradient})` : "var(--stub)"}
-                    opacity={hover == null || hover === i ? 1 : 0.5}
-                  />
-                  {wide && d.value > 0 && h > 32 && (
-                    <text className="an-in an-dot" x={x + barW / 2} y={top + 24} textAnchor="middle">{formatValue(d.value)}</text>
+                <g key={i} style={{ "--d": `${Math.min(i * 0.03, 0.6)}s` } as CSSProperties}>
+                  {h > 0 && (
+                    <rect
+                      className="an-col" x={left + band * i + (band - barW) / 2} y={M.top + innerH - h} width={barW} height={h}
+                      rx={Math.min(5, barW / 2, h / 2)} fill={color} opacity={hover == null || hover === i ? 1 : 0.4}
+                    />
                   )}
                   {(current ? last - i : i) % every === 0 && (
                     <text className={current && i === last ? "an-now" : undefined} x={left + band * (i + 0.5)} y={height - 4} textAnchor="middle">{d.label}</text>
                   )}
-                  <rect
-                    x={left + band * i} y={M.top} width={band} height={innerH} fill="transparent"
-                    onPointerMove={() => setHover(i)}
-                  />
+                  <rect x={left + band * i} y={M.top} width={band} height={innerH} fill="transparent" onPointerMove={() => setHover(i)} />
                 </g>
               );
             })}
           </svg>
         )}
-        {hover != null && data[hover] && (
-          <Tooltip x={left + band * (hover + 0.5)} width={width}>{tooltip(hover)}</Tooltip>
-        )}
+        {hover != null && data[hover] && <Tooltip x={left + band * (hover + 0.5)} width={width}>{tooltip(hover)}</Tooltip>}
       </div>
     </div>
   );
@@ -205,7 +190,7 @@ export function LineChart({
           {highlight && (
             <rect
               x={x(highlight[0])} y={M.top} height={innerH}
-              width={Math.max(x(highlight[1]) - x(highlight[0]), 1)} rx={8} fill="var(--hot)" opacity={0.14}
+              width={Math.max(x(highlight[1]) - x(highlight[0]), 1)} rx={4} fill="var(--ink)" opacity={0.08}
             />
           )}
           {niceTicks(lo, hi, 4, time).map((t) => (
@@ -220,7 +205,7 @@ export function LineChart({
           <g clipPath={`url(#${clip})`}>
             {dots?.ys.map((v, i) => v != null && (
               <circle
-                key={i} className="an-dot" style={{ "--d": `${(i / xs.length) * 1.4}s` } as CSSProperties} cx={x(xs[i])} cy={y(v)} r={active === i ? 8 : 5}
+                key={i} className="an-dot" style={{ "--d": `${(i / xs.length) * 1.4}s` } as CSSProperties} cx={x(xs[i])} cy={y(v)} r={active === i ? 7 : 4.5}
                 fill={dots.color} stroke="var(--surface, #fff)" strokeWidth={2}
               />
             ))}
@@ -239,11 +224,11 @@ export function LineChart({
                         <polygon
                           className="an-dot" opacity={0.9}
                           points={`${pts[0].split(",")[0]},${baseline} ${pts.join(" ")} ${pts[pts.length - 1].split(",")[0]},${baseline}`}
-                          fill={paint} fillOpacity={0.2}
+                          fill={paint} fillOpacity={0.12}
                         />
                       )}
                       <polyline
-                        className="an-draw" pathLength={1} points={pts.join(" ")} fill="none" stroke={paint} strokeWidth={3}
+                        className="an-draw" pathLength={1} points={pts.join(" ")} fill="none" stroke={paint} strokeWidth={2.25}
                         strokeLinejoin="round" strokeLinecap="round"
                       />
                     </g>
@@ -284,22 +269,15 @@ type CardProps = {
 
 export function ChartCard({ title, subtitle, className = "", action, table, children }: CardProps) {
   const [asTable, setAsTable] = useState(false);
+  const text = asTable ? "Torna al grafico" : "Vedi i numeri";
   return (
-    <section className={className}>
-      <div className="an-head">
-        <div>
-          <h2>{title}</h2>
-          {subtitle && <p className="an-mut">{subtitle}</p>}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-          {table && (
-            <button className="an-text" onClick={() => setAsTable(!asTable)}>
-              {asTable ? "Torna al grafico" : "Vedi i numeri"}
-            </button>
-          )}
-          {action}
-        </div>
-      </div>
+    <Tile
+      title={title} subtitle={subtitle} className={className}
+      action={<>
+        {!asTable && action}
+        {table && <button className="an-icon" onClick={() => setAsTable(!asTable)} aria-label={text} title={text}>{asTable ? <ChartLine /> : <Table2 />}</button>}
+      </>}
+    >
       {asTable && table ? (
         <div className="an-scroll" style={{ maxHeight: 300 }}>
           <table className="an-table">
@@ -310,7 +288,7 @@ export function ChartCard({ title, subtitle, className = "", action, table, chil
           </table>
         </div>
       ) : children}
-    </section>
+    </Tile>
   );
 }
 

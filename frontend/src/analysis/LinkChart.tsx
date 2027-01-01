@@ -5,13 +5,18 @@ import { linearFit, strength, type Measure } from "./link";
 import { useSeen, useWidth } from "./motion";
 
 const M = { top: 12, right: 18, bottom: 30, left: 56 };
-const SHADES = ["#ffb478", "#ff8a3c", "#f4501f", "#c22a14", "#6f1309"]; // dal valore più basso al più alto
+const NEUTRAL = "#6f6f7c";
+/** Cinque toni della stessa tinta, dal valore più basso (chiaro) al più alto (scuro). */
+const shadesOf = (color: string) => [
+  `color-mix(in oklab, ${color} 38%, #fff)`, `color-mix(in oklab, ${color} 68%, #fff)`, color,
+  `color-mix(in oklab, ${color} 74%, #000)`, `color-mix(in oklab, ${color} 46%, #000)`,
+];
 const STRENGTH = { none: "Nessun legame chiaro", weak: "Legame debole", medium: "Legame medio", strong: "Legame forte" };
 
 export type Question = { label: string; x: string; y: string; color: string };
 
 /** Incrocia due misure a scelta, con una terza nel colore: ogni punto è una corsa (o un tratto). */
-export default function LinkChart<T>({ rows, measures, questions, name, what, onSelect, onHover, height = 330, caution }: {
+export default function LinkChart<T>({ rows, measures, questions, name, what, onSelect, onHover, caution }: {
   rows: T[];
   measures: Measure<T>[];
   questions: Question[];
@@ -20,7 +25,6 @@ export default function LinkChart<T>({ rows, measures, questions, name, what, on
   what: string;
   onSelect?: (row: T) => void;
   onHover?: (row: T | null) => void;
-  height?: number;
   caution: string;
 }) {
   const usable = useMemo(() => measures.filter((m) => rows.filter((r) => m.get(r) != null).length >= 3), [measures, rows]);
@@ -60,11 +64,13 @@ export default function LinkChart<T>({ rows, measures, questions, name, what, on
     return { lo: lo - pad, hi: hi + pad, invert: m.invert };
   };
   const rx = range(points.map((p) => p.x), x), ry = range(points.map((p) => p.y), y);
+  const height = width > 560 ? 500 : 320; // alto quanto la colonna dei comandi
+  const SHADES = shadesOf(c?.color ?? NEUTRAL);
   const innerW = Math.max(width - M.left - M.right, 0), innerH = height - M.top - M.bottom;
   const part = (v: number, r: typeof rx) => { const f = (v - r.lo) / (r.hi - r.lo); return r.invert ? 1 - f : f; };
   const px = (v: number) => M.left + innerW * part(v, rx);
   const py = (v: number) => M.top + innerH * (1 - part(v, ry));
-  const shade = (v: number | null) => (v == null || !(high > low) ? "#ff6a33" : SHADES[Math.min(4, Math.floor(((v - low) / (high - low)) * 5))]);
+  const shade = (v: number | null) => (v == null || !(high > low) ? NEUTRAL : SHADES[Math.min(4, Math.floor(((v - low) / (high - low)) * 5))]);
   const level = fit && strength(fit);
   const show = (i: number | null) => { setHover(i); onHover?.(i == null ? null : points[i].row); };
   const nearest = (mx: number, my: number) => {
@@ -84,13 +90,25 @@ export default function LinkChart<T>({ rows, measures, questions, name, what, on
   const point = hover == null ? null : points[hover];
 
   return (
-    <div ref={seenRef} className={seen ? "in" : ""}>
-      <div className="an-ask">
-        {asked.map((q) => (
-          <button key={q.label} aria-pressed={q.x === choice.x && q.y === choice.y} onClick={() => { show(null); setPick(q); }}>{q.label}</button>
-        ))}
+    <div ref={seenRef} className={`an-link ${seen ? "in" : ""}`}>
+      <div className="an-link-side">
+        <div className="an-asks" role="group" aria-label="Confronti pronti">
+          {asked.map((q) => (
+            <button key={q.label} aria-pressed={q.x === choice.x && q.y === choice.y} onClick={() => { show(null); setPick(q); }}>{q.label}</button>
+          ))}
+        </div>
+        <div className="an-axes">{select("y", "In verticale")}{select("x", "In orizzontale")}{select("color", "Colore dei punti")}</div>
+        <div className="an-verdict" aria-live="polite">
+          <b>{fit && level ? STRENGTH[level] : "Ancora troppo pochi dati"}</b>
+          {fit && level && level !== "none" && <p>{x.more}, {fit.r > 0 ? y.up : y.down}.</p>}
+          <p className="an-mut">{points.length} {what}. {caution}</p>
+        </div>
       </div>
-      <div className="an-axes">{select("y", "Verticale")}{select("x", "Orizzontale")}{select("color", "Colore")}</div>
+      <div>
+        <div className="an-plot-head">
+          <span>{y.label} rispetto a {x.label.toLowerCase()}</span>
+          {c && high > low && <span className="an-shades"><em>{c.label}</em>{c.format(low)}{SHADES.map((s) => <i key={s} style={{ background: s }} />)}{c.format(high)}</span>}
+        </div>
       <div className="an-chart" ref={ref}>
         {width > 0 && (
           <svg
@@ -121,8 +139,8 @@ export default function LinkChart<T>({ rows, measures, questions, name, what, on
             )}
             {points.map((p, i) => (
               <circle
-                key={i} className="an-dot" style={{ "--d": `${(i / points.length) * 0.7}s` } as CSSProperties}
-                cx={px(p.x)} cy={py(p.y)} r={hover === i ? 10 : 6.5} fill={shade(p.c)} stroke="#fff" strokeWidth={2}
+                key={i} className="an-dot" style={{ "--d": `${(i / points.length) * 0.7}s`, fill: shade(p.c) } as CSSProperties}
+                cx={px(p.x)} cy={py(p.y)} r={hover === i ? 9 : 6} stroke="#fff" strokeWidth={2}
               />
             ))}
           </svg>
@@ -136,13 +154,6 @@ export default function LinkChart<T>({ rows, measures, questions, name, what, on
           </Tooltip>
         )}
       </div>
-      <div className="an-verdict">
-        <p>
-          <b>{fit && level ? STRENGTH[level] : "Ancora troppo pochi dati"}</b>
-          {fit && level && level !== "none" && <> {x.more}, {fit.r > 0 ? y.up : y.down}.</>}
-          <span className="an-mut"> {points.length} {what}. {caution}</span>
-        </p>
-        {c && high > low && <span className="an-shades"><em>{c.label}</em>{c.format(low)}{SHADES.map((s) => <i key={s} style={{ background: s }} />)}{c.format(high)}</span>}
       </div>
     </div>
   );
