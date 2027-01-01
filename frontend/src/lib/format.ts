@@ -55,3 +55,9 @@ export function lightFor(date: string, time: string): Light {
   if (t > noon + half - 1 && t < noon + half + 0.5) return "tramonto";
   return t >= noon - half && t <= noon + half ? "mattina" : "notte";
 }
+
+/** La luce di adesso. */
+export const lightNow = () => {
+  const d = new Date();
+  return lightFor(isoDay(d), `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`);
+};
