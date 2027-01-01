@@ -48,6 +48,44 @@ export type BestEffort = {
   start_m: number;
 };
 
+export type Note = {
+  kind: string;
+  tone: "good" | "watch" | "info";
+  title: string;
+  text: string;
+  value: string | null;
+  span: [number, number] | null;
+};
+
+export type Terrain = {
+  name: "salita" | "piano" | "discesa";
+  distance_m: number;
+  speed_mps: number;
+  adjusted_mps: number;
+  avg_hr: number | null;
+  avg_power: number | null;
+};
+
+export type Power = {
+  avg: number | null;
+  max: number;
+  first: number | null;
+  second: number | null;
+  best: { seconds: number; watts: number; start_m: number; end_m: number }[];
+};
+
+export type Analysis = {
+  steady: boolean;
+  notes: Note[];
+  improve: { title: string; text: string }[];
+  heart: { drift_pct: number | null; first_hr: number | null; second_hr: number | null } | null;
+  power: Power | null;
+  terrain: Terrain[];
+  /** Velocità equivalente in piano, campione per campione. */
+  adjusted_mps: number[] | null;
+  adjusted_avg_mps: number | null;
+};
+
 export type ActivityDetail = {
   activity: ActivitySummary;
   polyline: string | null;
@@ -55,4 +93,5 @@ export type ActivityDetail = {
   streams_error: string | null;
   splits: Split[];
   best_efforts: BestEffort[];
+  analysis: Analysis | null;
 };

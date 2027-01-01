@@ -1,8 +1,10 @@
 """Analisi delle attività del singolo utente (viste desktop /analysis)."""
 from bisect import bisect_left
-from typing import List, Optional
+from datetime import timedelta
+from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+import polyline
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app.activity_streams import (
@@ -10,6 +12,7 @@ from app.activity_streams import (
 )
 from app.auth_helpers import get_current_user
 from app.database import get_session
+from app.insights import analyze
 from app.models import Activity, User
 
 router = APIRouter()
@@ -132,6 +135,30 @@ def compute_best_efforts(data: dict) -> List[dict]:
     return efforts
 
 
+def similar_runs(activity: Activity, db: Session) -> List[dict]:
+    """Uscite dei 90 giorni precedenti con distanza (±20%) e salita al km (±10 m) paragonabili."""
+    if not activity.distance or not activity.avg_speed:
+        return []
+    rows = db.exec(
+        select(Activity, ActivityStream.avg_hr)
+        .join(ActivityStream, ActivityStream.activity_id == Activity.id, isouter=True)
+        .where(
+            Activity.user_id == activity.user_id, Activity.id != activity.id, Activity.avg_speed > 0,
+            Activity.date < activity.date, Activity.date >= activity.date - timedelta(days=90),
+            Activity.distance >= activity.distance * 0.8, Activity.distance <= activity.distance * 1.2,
+        )
+    ).all()
+
+    def climb(a):
+        return (a.elevation or 0) / a.distance * 1000
+
+    return [
+        {"speed_mps": a.avg_speed, "avg_hr": getattr(a, "avg_hr", None) or avg_hr}
+        for a, avg_hr in rows
+        if category(a.activity_type) == category(activity.activity_type) and abs(climb(a) - climb(activity)) <= 10
+    ]
+
+
 @router.get("/activities")
 def list_activities(db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
     rows = db.exec(
@@ -149,6 +176,25 @@ def list_activities(db: Session = Depends(get_session), current_user: User = Dep
     ]
 
 
+@router.get("/routes")
+def routes(
+    ids: List[int] = Query(max_length=12),
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> Dict[int, List[List[float]]]:
+    """Tracce ridotte a un centinaio di punti, per le miniature."""
+    rows = db.exec(
+        select(Activity.id, Activity.summary_polyline)
+        .where(Activity.user_id == current_user.id, Activity.id.in_(ids), Activity.summary_polyline.is_not(None))
+    ).all()
+    out = {}
+    for activity_id, encoded in rows:
+        points = polyline.decode(encoded)
+        step = max(1, len(points) // 100)
+        out[activity_id] = [list(p) for p in points[::step]] + [list(points[-1])]
+    return out
+
+
 @router.get("/activities/{activity_id}")
 def activity_detail(
     activity_id: int,
@@ -161,7 +207,7 @@ def activity_detail(
     if not activity:
         raise HTTPException(status_code=404, detail="Attività non trovata")
 
-    result = {"streams": None, "streams_error": None, "splits": [], "best_efforts": []}
+    result = {"streams": None, "streams_error": None, "splits": [], "best_efforts": [], "analysis": None}
     row = None
     try:
         row = get_or_fetch_streams(activity, current_user, db)
@@ -172,6 +218,12 @@ def activity_detail(
             streams=row.data,
             splits=compute_splits(row.data),
             best_efforts=compute_best_efforts(row.data),
+            analysis=analyze(
+                row.data,
+                on_foot=category(activity.activity_type) in ("run", "trail"),
+                similar=similar_runs(activity, db),
+                this={"speed_mps": activity.avg_speed, "avg_hr": row.avg_hr} if activity.avg_speed else None,
+            ),
         )
     result["activity"] = summarize(
         activity,

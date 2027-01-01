@@ -23,13 +23,13 @@ export default function RouteMap({ route, marker, highlight }: {
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <Fit route={route} />
-      <Polyline positions={route} pathOptions={{ color: "#7b2fbe", weight: 4 }} />
+      <Polyline positions={route} pathOptions={{ color: "#ff4b2b", weight: 5 }} />
       {highlight && highlight.length > 1 && (
-        <Polyline positions={highlight} pathOptions={{ color: "#e8175d", weight: 7 }} />
+        <Polyline positions={highlight} pathOptions={{ color: "#101014", weight: 8 }} />
       )}
-      <CircleMarker center={route[0]} radius={6} pathOptions={{ ...ring, fillColor: "#0a7a3b" }} />
-      <CircleMarker center={route[route.length - 1]} radius={6} pathOptions={{ ...ring, fillColor: "#1d1338" }} />
-      {marker && <CircleMarker center={marker} radius={8} pathOptions={{ ...ring, fillColor: "#e8175d" }} />}
+      <CircleMarker center={route[0]} radius={6} pathOptions={{ ...ring, fillColor: "#2f8287" }} />
+      <CircleMarker center={route[route.length - 1]} radius={6} pathOptions={{ ...ring, fillColor: "#101014" }} />
+      {marker && <CircleMarker center={marker} radius={8} pathOptions={{ ...ring, fillColor: "#ff4b2b" }} />}
     </MapContainer>
   );
 }

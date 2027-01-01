@@ -136,3 +136,16 @@ def test_save_streams_is_source_agnostic(client, db):
     s["heart_rate"] = [150] * 251
     save_streams(db, db.get(Activity, 1), "apple_health", s)
     assert client.get("/analysis/activities").json()[0]["avg_hr"] == 150
+
+
+def test_routes_only_own_and_reduced(client, db):
+    import polyline
+    line = polyline.encode([(45 + i / 1000, 7.0) for i in range(1000)])
+    for i in (1, 2):
+        a = db.get(Activity, i)
+        a.summary_polyline = line
+        db.add(a)
+    db.commit()
+    body = client.get("/analysis/routes?ids=1&ids=2").json()
+    assert list(body) == ["1"]
+    assert 100 <= len(body["1"]) <= 110 and body["1"][-1] == [45.999, 7.0]
