@@ -2,7 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="/pwa-64x64.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#101014" />
@@ -10,6 +10,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="RunAsOne" />
     <title>RunAsOne</title>
+    <!-- Niente lampo bianco prima che parta l'app -->
+    <style>#root:empty { position: fixed; inset: 0; background: linear-gradient(#1673bd, #79c7e6 45%, #2f8287 75%, #0e3d42) }</style>
   </head>
   <body class="antialiased">
     <div id="root"></div>

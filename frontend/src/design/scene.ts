@@ -432,7 +432,7 @@ export class Scene {
   /** compact: testata bassa, orizzonte e sole più in alto */
   private compact: boolean;
   /** pixel da lasciare sotto la strada */
-  private foot: number;
+  foot: number;
 
   constructor(canvas: HTMLCanvasElement, { compact = false, foot = 62 } = {}) {
     this.c = canvas;
@@ -463,6 +463,10 @@ export class Scene {
     const i = clamp(Math.floor(p), 0, this.keys.length - 1),
       j = Math.min(i + 1, this.keys.length - 1);
     this.pal = blend(PAL[this.keys[i]], PAL[this.keys[j]], clamp(p - i));
+  }
+  /** Saltano tutti, uno dopo l'altro. */
+  cheer() {
+    this.squad.forEach((r, i) => (r.jump = this.t + i * 0.07));
   }
   poke(x: number, y: number) {
     let hit = false;

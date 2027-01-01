@@ -7,8 +7,8 @@ import CalendarPage from "./pages/CalendarPage";
 import EventPage from "./pages/EventPage";
 import GarminConnect from "./pages/GarminConnect";
 import HomePage from "./pages/HomePage";
-import LandingPage from "./pages/LandingPage";
-import LoginPage from "./pages/LoginPage";
+import GatePage from "./pages/GatePage";
+import NotFoundPage from "./pages/NotFoundPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import OAuthRedirect from "./pages/OAuthRedirect";
 import PathsPage from "./pages/PathsPage";
@@ -36,9 +36,12 @@ export default function App() {
       <FeedbackProvider>
         <ScrollToTop />
         <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage key="login" />} />
-          <Route path="/register" element={<LoginPage key="register" create />} />
+          {/* Una sola scena per ingresso, accesso e registrazione: passando dall'una all'altra cambia solo la luce */}
+          <Route element={<GatePage />}>
+            <Route path="/" element={null} />
+            <Route path="/login" element={null} />
+            <Route path="/register" element={null} />
+          </Route>
           <Route element={<PrivateRoute><Outlet /></PrivateRoute>}>
             <Route path="/home" element={<HomePage />} />
             <Route path="/calendar" element={<CalendarPage />} />
@@ -59,7 +62,7 @@ export default function App() {
           <Route path="/createTeam" element={<Navigate to="/teams?nuova=1" replace />} />
           <Route path="/invites" element={<Navigate to="/home" replace />} />
           <Route path="/edit-profile" element={<Navigate to="/profile" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </FeedbackProvider>
     </Router>

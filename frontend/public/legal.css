@@ -1,0 +1,21 @@
+/* Privacy e termini: stesso stile dell'app, pagine statiche */
+@font-face { font-family: Display; src: url("/display.woff2") format("woff2"); font-weight: 1 1000; font-style: italic; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: #f2f2f7; color: #101014; font: 400 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; }
+header { color: #fff; background: linear-gradient(180deg, #2c4f8f, #e98a74 72%, #ffd6a3); padding: max(18px, env(safe-area-inset-top)) 20px 78px; }
+header > *, main > * { max-width: 680px; margin-inline: auto; }
+header a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 22px; color: #fff; font-weight: 600; text-decoration: none; background: #ffffff2e; border: 1px solid #ffffff66; }
+header div { display: block; }
+h1 { font: italic 900 clamp(48px, 14vw, 76px)/0.88 Display, Impact, sans-serif; letter-spacing: -0.012em; margin-top: 26px; }
+header p { font-weight: 500; margin-top: 10px; }
+main { position: relative; margin-top: -34px; padding: 30px 20px max(48px, env(safe-area-inset-bottom)); background: #f2f2f7; border-radius: 34px 34px 0 0; }
+h2 { font-size: 21px; line-height: 1.25; letter-spacing: -0.02em; margin-top: 34px; margin-bottom: 8px; }
+h3 { font-size: 17px; margin-top: 18px; margin-bottom: 4px; }
+main p { margin-bottom: 14px; }
+ul { padding-left: 22px; margin-bottom: 14px; }
+main ul, main p, h2, h3 { width: 100%; }
+li { margin-bottom: 7px; }
+li::marker { color: #ff4b2b; }
+main a { color: #c9300f; overflow-wrap: anywhere; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #ff4b2b; outline-offset: 3px; }

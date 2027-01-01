@@ -1,3 +1,4 @@
+import Splash from "../components/Splash";
 import { createContext, useContext, useState, useEffect } from "react";
 import API_BASE_URL from "../config";
 import { clearApiCache } from "../lib/api";
@@ -123,7 +124,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         loading,
       }}
     >
-      {!loading && children}
+      {loading ? <Splash /> : children}
     </AuthContext.Provider>
   );
 };

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import API_BASE_URL from "../config";
+import Stage, { Tag } from "../design/Stage";
+import { Logo } from "../design/ui";
 
 // Il servizio collegato rimanda qui con code, state e scope: li inviamo al backend come utente loggato.
 export default function OAuthRedirect({ name, path }: { name: string; path: string }) {
@@ -35,19 +37,13 @@ export default function OAuthRedirect({ name, path }: { name: string; path: stri
   }, [code, state, token, params, navigate, name, path]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="glass rounded-2xl p-8 w-full max-w-sm text-center">
-        {error ? (
-          <>
-            <p className="text-white mb-4">{error}</p>
-            <Link to="/activities" className="text-white/70 hover:text-white text-sm underline">
-              Torna alle attività
-            </Link>
-          </>
-        ) : (
-          <p className="text-white">Collegamento con {name} in corso...</p>
-        )}
-      </div>
-    </div>
+    <Stage light={error ? "tramonto" : "alba"}>
+      <div className="r-bar"><Logo /></div>
+      <Tag key={error ? "no" : "ok"}>
+        <h1>{error ? "Non collegato" : name}</h1>
+        <p className="sub" role="status">{error ?? "Collegamento in corso"}</p>
+        {error && <div className="r-form"><Link className="r-btn wide" to="/activities" replace>Torna alle corse</Link></div>}
+      </Tag>
+    </Stage>
   );
 }
