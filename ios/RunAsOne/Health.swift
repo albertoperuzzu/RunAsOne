@@ -76,7 +76,7 @@ struct Health: Sendable {
         if average == nil, !heartRate.v.isEmpty { average = heartRate.v.reduce(0, +) / Double(heartRate.v.count) }
 
         let iso = ISO8601DateFormatter()
-        iso.timeZone = (workout.metadata?[HKMetadataKeyTimeZone] as? String).flatMap(TimeZone.init) ?? .current
+        iso.timeZone = (workout.metadata?[HKMetadataKeyTimeZone] as? String).flatMap { TimeZone(identifier: $0) } ?? .current
 
         return WorkoutPayload(
             uuid: workout.uuid.uuidString,
