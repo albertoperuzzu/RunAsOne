@@ -452,12 +452,15 @@ export class Scene {
     const d = Math.min(devicePixelRatio || 1, 2.5),
       w = this.c.clientWidth,
       h = this.c.clientHeight;
-    if (!w) return;
+    if (!w || (w === this.W && h === this.H && d === this.d)) return;
+    const first = !this.W;
     this.W = w;
     this.H = h;
     this.c.width = w * d;
     this.c.height = h * d;
     this.d = d;
+    // Cambiare misura svuota il canvas: si ridisegna subito, o per un fotogramma resta vuoto
+    if (!first) this.frame(0);
   }
   setPosition(p: number) {
     const i = clamp(Math.floor(p), 0, this.keys.length - 1),

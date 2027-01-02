@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { RotateCcw } from "lucide-react";
 import GpxButton from "../components/GpxButton";
+import SaveAsPath from "../components/SaveAsPath";
 import { RouteView } from "../design/Route";
 import { BackButton, CountUp } from "../design/ui";
 import { useLoad } from "../lib/api";
@@ -28,7 +29,7 @@ export default function RunPage() {
           {a.summary_polyline ? <RouteView encoded={a.summary_polyline} from="#fff3a0" to="#ffffff" wall={30} replayKey={run} /> : <div className="flex-1" />}
           <p className="r-huge"><b className={dist >= 99.95 || (dist >= 9.95 && km(dist).includes(",")) ? "long" : ""}><CountUp value={dist} format={(v) => km(Number(v.toFixed(1)))} ms={2700} run={run} /></b><small>km</small></p>
           <dl style={{ gridTemplateColumns: `repeat(${stats.length || 1}, 1fr)` }}>{stats.map(([label, v, f]) => <div key={label}><dt>{label}</dt><dd><CountUp value={v} format={f} ms={2700} run={run} /></dd></div>)}</dl>
-          <div className="acts"><GpxButton id={a.id} /></div>
+          <div className="acts">{a.summary_polyline && <SaveAsPath run={a} />}<GpxButton id={a.id} /></div>
         </>
       ) : (
         <div className="title m-auto"><h1>{list.error ?? (list.data ? "Questa corsa non c'è più" : "Carico la corsa")}</h1></div>

@@ -57,6 +57,7 @@ def migrate_db():
         # Le attività Apple non hanno garmin_id. SQLite non supporta questa modifica:
         # in locale, con un database.db già esistente, va ricreato il file.
         "ALTER TABLE activity ALTER COLUMN garmin_id DROP NOT NULL",
+        'ALTER TABLE "user" ADD COLUMN last_seen_at TIMESTAMP',
     ]
     with engine.connect() as conn:
         for sql in migrations:
