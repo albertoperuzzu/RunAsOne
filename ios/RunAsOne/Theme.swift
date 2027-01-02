@@ -163,6 +163,11 @@ private struct StatusBar: ViewModifier {
 }
 extension View {
     func statusBar(light: Bool) -> some View { modifier(StatusBar(light: light)) }
+
+    /// Da iOS 26 chi scorre ha un velo opaco in alto: sopra la scena taglierebbe il titolo.
+    @ViewBuilder func clearTop(_ on: Bool) -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectHidden(on, for: .top) } else { self }
+    }
 }
 
 /// Senza barra in alto, il testo che scorre non deve finire sotto l'orologio.

@@ -145,6 +145,7 @@ struct RunView: View {
         }
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
+        .clearTop(!heroGone)
         .statusBar(light: !heroGone)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)

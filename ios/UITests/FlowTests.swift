@@ -180,7 +180,8 @@ final class FlowTests: XCTestCase {
         tap("Crea squadra")
         write("Nome, per esempio Runners Navigli", "Quelli del parco")
         tap("Foto della squadra")
-        let photo = app.scrollViews.images.firstMatch
+        // Sopra le foto iOS mette un avviso con la sua icona: non è una foto.
+        let photo = app.scrollViews.images.matching(NSPredicate(format: "identifier != 'PickerOnboardingHeaderViewIcon'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 30), app.debugDescription)
         shot("31-rullino", after: 2)
         photo.tap()

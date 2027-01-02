@@ -42,6 +42,7 @@ struct ScenePage<Head: View, Content: View>: View {
             }
         }
         .ignoresSafeArea(edges: .top)
+        .clearTop(!gone)
         .background(Color.paper.ignoresSafeArea())
         .statusBar(light: !gone)
         .refreshable { await Task { await refresh() }.value }  // se la pagina si ridisegna SwiftUI annulla il giro: qui no

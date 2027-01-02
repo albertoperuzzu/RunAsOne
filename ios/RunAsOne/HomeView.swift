@@ -35,6 +35,7 @@ struct HomeView: View {
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
         .modifier(TopVeil(on: heroGone))
+        .clearTop(!heroGone)
         .statusBar(light: !heroGone)
         .refreshable { await Task { await engine.refresh() }.value }
         .toolbar(.hidden, for: .navigationBar)
