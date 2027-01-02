@@ -114,6 +114,13 @@ private struct LoginBib: View {
     let leaving: Bool
     let onEnter: () async -> Void
 
+    /// Sul simulatore la password suggerita da iOS blocca il campo: nelle prove si spegne.
+    #if DEBUG
+    private static let suggests = !DebugSeed.enabled
+    #else
+    private static let suggests = true
+    #endif
+
     private enum Field { case name, email, password }
     @State private var name = ""
     @State private var email = ""
@@ -143,7 +150,7 @@ private struct LoginBib: View {
                 Group {
                     if visible { TextField("Password", text: $password) } else { SecureField("Password", text: $password) }
                 }
-                .textContentType(creating ? .newPassword : .password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textContentType(creating && Self.suggests ? .newPassword : .password).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.go).focused($focus, equals: .password).onSubmit(send)
                 Button { visible.toggle() } label: {
                     Image(systemName: visible ? "eye.slash" : "eye").foregroundStyle(Color.muted).frame(width: 44, height: 44)

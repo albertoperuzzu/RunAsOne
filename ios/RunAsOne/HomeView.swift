@@ -36,7 +36,7 @@ struct HomeView: View {
         .background(Color.paper.ignoresSafeArea())
         .modifier(TopVeil(on: heroGone))
         .statusBar(light: !heroGone)
-        .refreshable { await engine.refresh() }
+        .refreshable { await Task { await engine.refresh() }.value }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $profileOpen) { ProfileView() }
         .sheet(isPresented: $proposing) { EventForm(teams: club.teams ?? []) }

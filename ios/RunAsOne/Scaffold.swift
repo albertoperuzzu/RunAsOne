@@ -43,7 +43,7 @@ struct ScenePage<Head: View, Content: View>: View {
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
         .statusBar(light: !gone)
-        .refreshable { await refresh() }
+        .refreshable { await Task { await refresh() }.value }  // se la pagina si ridisegna SwiftUI annulla il giro: qui no
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(gone ? .visible : .hidden, for: .navigationBar)
         .toolbarColorScheme(gone ? .light : .dark, for: .navigationBar)
