@@ -1,10 +1,11 @@
 import Charts
+import MapKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Misure della corsa. Colori uguali all'analisi del sito (frontend/src/analysis/ui.tsx).
 enum Metric: String, CaseIterable, Identifiable {
-    case pace = "Passo", heart = "Battito", power = "Potenza", climb = "Quota", cadence = "Cadenza"
+    case pace = "Passo", heart = "Battito", power = "Potenza", climb = "Quota", cadence = "Cadenza", stride = "Falcata"
     var id: Self { self }
 
     var color: Color {
@@ -14,15 +15,18 @@ enum Metric: String, CaseIterable, Identifiable {
         case .power: Color(hex: 0x6d3fc4)
         case .climb: Color(hex: 0x2f8287)
         case .cadence: Color(hex: 0xa8650c)
+        case .stride: Tone.stride
         }
     }
-    var unit: String {
+    func title(_ ride: Bool) -> String { self == .pace && ride ? "Velocità" : rawValue }
+    func unit(_ ride: Bool) -> String {
         switch self {
-        case .pace: "al km"
+        case .pace: ride ? "km/h" : "al km"
         case .heart: "bpm"
         case .power: "watt"
         case .climb: "m"
         case .cadence: "passi al minuto"
+        case .stride: "m a passo"
         }
     }
     /// Sul percorso: dal chiaro al rosso.
@@ -40,9 +44,28 @@ enum Metric: String, CaseIterable, Identifiable {
         case .power: s.powerW
         case .climb: s.altitudeM
         case .cadence: s.cadenceSpm
+        case .stride:  // metri al minuto diviso passi al minuto; camminando non dice nulla
+            s.cadenceSpm.flatMap { steps in
+                s.speedMps.map { speed in steps.indices.map { i in
+                    guard i < speed.count, let c = steps[i], c > 120, let v = speed[i], v > 0.5 else { return nil }
+                    return v * 60 / c
+                } }
+            }
         }
     }
-    func text(_ v: Double) -> String { self == .pace ? (v > 0.3 ? Format.clock(1000 / v) : "fermo") : Format.number(v) }
+    func text(_ v: Double, _ ride: Bool = false) -> String {
+        switch self {
+        case .pace: ride ? Format.number(v * 3.6, 1) : v > 0.3 ? Format.clock(1000 / v) : "fermo"
+        case .stride: Format.number(v, 2)
+        default: Format.number(v)
+        }
+    }
+    /// Per il passo le tacche cadono su ritmi tondi, 5:00 e 5:30, non su velocità tonde.
+    func ticks(_ low: Double, _ high: Double, _ ride: Bool) -> [Double] {
+        guard self == .pace else { return niceTicks(low, high, 4) }
+        if ride { return niceTicks(low * 3.6, high * 3.6, 4).map { $0 / 3.6 } }
+        return niceTicks(1000 / high, 1000 / max(low, 0.8), 4, time: true).map { 1000 / $0 }
+    }
 }
 
 /// Una misura lungo la corsa, ridotta a circa 150 punti.
@@ -51,8 +74,10 @@ struct Track {
     let points: [Point]
     let low, high, mean: Double
 
-    init?(_ metric: Metric, _ s: RunDetail.Streams) {
-        guard let raw = metric.values(s), let first = s.distanceM.first, let last = s.distanceM.last, last - first > 100 else { return nil }
+    init?(_ metric: Metric, _ s: RunDetail.Streams) { self.init(metric, metric.values(s), s) }
+
+    init?(_ metric: Metric, _ values: [Double?]?, _ s: RunDetail.Streams) {
+        guard let raw = values, let first = s.distanceM.first, let last = s.distanceM.last, last - first > 100 else { return nil }
         let count = 150, width = (last - first) / Double(count)
         var sums = Array(repeating: (v: 0.0, n: 0.0), count: count), total = (v: 0.0, n: 0.0)
         for i in raw.indices where i < s.distanceM.count {
@@ -85,14 +110,52 @@ struct Track {
 /// Una corsa pronta da mostrare: serie, grafici e percorso si preparano fuori dal thread dello schermo.
 struct RunStory {
     let detail: RunDetail
-    let tracks: [Metric: Track]
-    let route: Route3D?
+    var tracks: [Metric: Track] = [:]
+    /// Il passo che lo stesso sforzo avrebbe dato in piano.
+    var flat: Track?
+    var route: Route3D?
+    var stretches: [Stretch] = []
+    /// Secondi passati a ogni battito.
+    var beats: [Double: Double] = [:]
+    var watts: [Double] = []
+    var line: [CLLocationCoordinate2D] = []
+    var marks: [(km: Int, at: CLLocationCoordinate2D)] = []
 
     static func read(_ data: Data, _ simple: [[Double]]?) async throws -> RunStory {
-        let detail = try Cache.decoder.decode(RunDetail.self, from: data)
-        var tracks: [Metric: Track] = [:]
-        if let s = detail.streams { for metric in Metric.allCases { tracks[metric] = Track(metric, s) } }
-        return RunStory(detail: detail, tracks: tracks, route: route(detail, simple))
+        let detail = try Cache.decoder.decode(RunDetail.self, from: data), ride = detail.activity.category == "ride"
+        var story = RunStory(detail: detail)
+        story.route = route(detail, simple)
+        guard let s = detail.streams else {
+            story.line = (simple ?? []).filter { $0.count == 2 }.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
+            return story
+        }
+        for metric in Metric.allCases where !(ride && metric == .stride) { story.tracks[metric] = Track(metric, s) }
+        if !ride { story.flat = Track(.pace, detail.analysis?.adjustedMps, s) }
+        story.stretches = Stretch.all(s)
+        if let heart = s.heartRate {
+            for i in 1..<max(1, min(heart.count, s.timeS.count)) { if let v = heart[i], v > 0 { story.beats[v, default: 0] += s.timeS[i] - s.timeS[i - 1] } }
+        }
+        let first = s.distanceM.first ?? 0
+        if let power = s.powerW {
+            var sums = Array(repeating: (v: 0.0, n: 0.0), count: detail.splits.count)
+            for i in power.indices where i < s.distanceM.count {
+                let k = Int((s.distanceM[i] - first) / 1000)
+                if let v = power[i], v > 0, sums.indices.contains(k) { sums[k].v += v; sums[k].n += 1 }
+            }
+            story.watts = sums.map { $0.n > 0 ? $0.v / $0.n : 0 }
+        }
+        if let lat = s.lat, let lng = s.lng {
+            let count = min(lat.count, lng.count, s.distanceM.count), every = max(1, count / 800)
+            let gap = [1, 2, 5, 10, 20].first { (s.distanceM.last ?? 0) - first <= Double($0) * 15000 } ?? 50
+            var next = gap
+            for i in 0..<count {
+                guard let y = lat[i], let x = lng[i] else { continue }
+                let at = CLLocationCoordinate2D(latitude: y, longitude: x)
+                if i % every == 0 || i == count - 1 { story.line.append(at) }
+                if s.distanceM[i] - first >= Double(next) * 1000 { story.marks.append((next, at)); next += gap }
+            }
+        }
+        return story
     }
 
     /// Dalle serie, con la quota vera; se mancano, dalla traccia ridotta.
@@ -115,37 +178,25 @@ struct RunView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     let run: Run
 
-    @State private var detail: RunDetail?
+    @State private var story: RunStory?
     @State private var route: Route3D?
-    @State private var tracks: [Metric: Track] = [:]
     @State private var metric = Metric.pace
     @State private var scrub = Scrub()
     @State private var error: String?
     @State private var heroGone = false
     @State private var saving = false
 
+    @State private var mapping = false
+    @State private var reading = Reading()
+
+    private var detail: RunDetail? { story?.detail }
+    private var tracks: [Metric: Track] { story?.tracks ?? [:] }
     private var shown: Run { detail?.activity ?? run }
+    private var ride: Bool { run.category == "ride" }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                hero
-                Sheet {
-                    if let detail { sections(detail) } else if let error {
-                        Card(spacing: 6) {
-                            Text("Non si carica").font(.display(34))
-                            Text(error).foregroundStyle(Color.muted)
-                            Button("Riprova") { Task { await load() } }.font(.headline).frame(minHeight: 44)
-                        }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 200)
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea(edges: .top)
+        Chaptered(chapters: story.map(Chapter.of) ?? [], reading: reading, on: heroGone) { page }
         .background(Color.paper.ignoresSafeArea())
-        .clearTop(!heroGone)
         .statusBar(light: !heroGone)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
@@ -169,8 +220,30 @@ struct RunView: View {
             }
         }
         .sheet(isPresented: $saving) { SaveAsPath(run: run) }
+        .sheet(isPresented: $mapping) { RunMap(name: run.name, line: story?.line ?? [], marks: story?.marks ?? []) }
         .task { await load() }
         .sensoryFeedback(.selection, trigger: metric)
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                hero
+                Sheet {
+                    if let story { sections(story) } else if let error {
+                        Card(spacing: 6) {
+                            Text("Non si carica").font(.display(34))
+                            Text(error).foregroundStyle(Color.muted)
+                            Button("Riprova") { Task { await load() } }.font(.headline).frame(minHeight: 44)
+                        }
+                    } else {
+                        Skeleton(.run).transition(.opacity)
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .clearTop(!heroGone)
     }
 
     /// Si disegna solo quando la si condivide.
@@ -196,8 +269,7 @@ struct RunView: View {
     }
 
     private func show(_ fresh: RunStory) {
-        detail = fresh.detail
-        tracks = fresh.tracks
+        withAnimation(.easeOut(duration: 0.25)) { story = fresh }
         if tracks[metric] == nil { metric = Metric.allCases.first { tracks[$0] != nil } ?? .pace }
         if route == nil { route = fresh.route }
     }
@@ -223,6 +295,7 @@ struct RunView: View {
             HStack(alignment: .top) {
                 if let time = shown.durationS { stat("Tempo", time, Format.clock, Format.spoken(time)) }
                 if shown.onFoot, let pace = shown.pace { stat("Passo", pace, Format.clock, "\(Format.spoken(pace)) al chilometro") }
+                if ride, let speed = shown.avgSpeedMps { stat("Velocità", speed * 3.6, { Format.number($0, 1) }, "\(Format.number(speed * 3.6, 1)) chilometri orari") }
                 if let hr = shown.avgHr { stat("Battito", hr, { Format.number($0) }, "\(Format.number(hr)) battiti al minuto") }
                 if let climb = shown.elevationGainM { stat("Salita", climb, { "\(Format.number($0)) m" }, "\(Format.number(climb)) metri") }
             }
@@ -256,36 +329,58 @@ struct RunView: View {
 
     // MARK: Foglio
 
-    @ViewBuilder private func sections(_ d: RunDetail) -> some View {
-        if !tracks.isEmpty { chart }
+    /// Prima la risposta, poi le prove: com'è andata, i grafici, e da lì passo, cuore, potenza, salite e legami.
+    @ViewBuilder private func sections(_ story: RunStory) -> some View {
+        let d = story.detail
+        if let notes = d.analysis?.notes, !notes.isEmpty {
+            ChapterBox(chapter: .told, reading: reading) {
+                Card(spacing: 18) { ForEach(notes, id: \.self) { note($0) } }
+                if let tips = d.analysis?.improve, !tips.isEmpty { next(tips) }
+            }
+        }
         if let reason = d.streamsError {
             Card(spacing: 4) {
                 Text("Solo il riepilogo").font(.headline)
                 Text(reason).font(.subheadline).foregroundStyle(Color.muted)
             }
         }
-        if let notes = d.analysis?.notes, !notes.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle("Com'è andata")
-                Card(spacing: 18) { ForEach(notes, id: \.self) { note($0) } }
+        if !tracks.isEmpty {
+            ChapterBox(chapter: .charts, text: "Tieni il dito sul grafico per leggere ogni punto", reading: reading) {
+                chart
+                mapButton
             }
+        } else { mapButton }
+        Later(milliseconds: 350) {
+            if d.splits.count > 1 || !d.bestEfforts.isEmpty { PaceChapter(detail: d, ride: ride, reading: reading) }
+            if !story.beats.isEmpty { HeartChapter(detail: d, beats: story.beats, highest: max(engine.log?.topHeart ?? 0, story.beats.keys.max() ?? 0), reading: reading) }
+            if let power = d.analysis?.power { PowerChapter(power: power, perKm: story.watts, reading: reading) }
+            if let terrain = d.analysis?.terrain, terrain.count > 1 { GroundChapter(terrain: terrain, flat: d.analysis?.adjustedAvgMps, ride: ride, reading: reading) }
+            if story.stretches.count > 2 { LinksChapter(key: "\(run.id) \(story.stretches.count)", stretches: story.stretches, ride: ride, reading: reading) }
         }
-        if let tips = d.analysis?.improve, !tips.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("La prossima volta").font(.display(40)).accessibilityAddTraits(.isHeader)
-                ForEach(tips, id: \.self) { tip in
+    }
+
+    @ViewBuilder private var mapButton: some View {
+        if let story, story.line.count > 1 {
+            Button { mapping = true } label: { Row(icon: "map.fill", title: "Vedi sulla mappa", text: "Il percorso con i chilometri segnati") }.buttonStyle(Press())
+        }
+    }
+
+    private func next(_ tips: [RunDetail.Tip]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("La prossima volta").font(.display(34)).accessibilityAddTraits(.isHeader)
+            ForEach(tips.indices, id: \.self) { i in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(i + 1)").font(.display(28, .title2)).foregroundStyle(Color.hot2).frame(width: 18, alignment: .leading)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(tip.title).font(.headline)
-                        Text(tip.text).font(.subheadline).foregroundStyle(.white.opacity(0.82))
+                        Text(tips[i].title).font(.headline)
+                        Text(tips[i].text).font(.subheadline).foregroundStyle(.white.opacity(0.82))
                     }
                 }
             }
-            .foregroundStyle(.white)
-            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.ink, in: .rect(cornerRadius: 26))
         }
-        if run.onFoot, d.splits.count > 1 { splits(d.splits) }
-        if run.onFoot, !d.bestEfforts.isEmpty { efforts(d.bestEfforts) }
+        .foregroundStyle(.white)
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ink, in: .rect(cornerRadius: 26))
     }
 
     private var chart: some View {
@@ -294,7 +389,7 @@ struct RunView: View {
                 HStack(spacing: 6) {
                     ForEach(Metric.allCases.filter { tracks[$0] != nil }) { m in
                         Button { scrub.move(nil); metric = m } label: {
-                            Text(m.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 44)
+                            Text(m.title(ride)).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 44)
                                 .foregroundStyle(m == metric ? Color.white : .ink)
                                 .background(m == metric ? Color.ink : .paper, in: .capsule)
                         }
@@ -308,13 +403,20 @@ struct RunView: View {
     }
 
     @ViewBuilder private func plot(_ track: Track) -> some View {
-        Readout(metric: metric, track: track, scrub: scrub)
-        Plot(metric: metric, track: track, end: max(run.km, track.points.last?.km ?? 0), scrub: scrub).equatable()
-            .frame(height: 190)
+        Readout(metric: metric, track: track, ride: ride, scrub: scrub)
+        Plot(metric: metric, track: track, flat: metric == .pace ? story?.flat : nil, ride: ride, end: max(run.km, track.points.last?.km ?? 0), scrub: scrub).equatable()
+            .frame(height: 210)
             .id(metric)
             .transition(.opacity)
             .animation(still ? nil : .easeOut(duration: 0.25), value: metric)
-            .accessibilityLabel("\(metric.rawValue) lungo la corsa, media \(metric.text(track.mean)) \(metric.unit)")
+            .accessibilityLabel("\(metric.title(ride)) lungo la corsa, media \(metric.text(track.mean, ride)) \(metric.unit(ride))")
+        if metric == .pace, story?.flat != nil {
+            HStack(spacing: 8) {
+                Capsule().fill(Color(hex: 0xb4b4c0)).frame(width: 18, height: 3)
+                Text("in piano, a parità di sforzo")
+            }
+            .font(.footnote).foregroundStyle(Color.muted).accessibilityHidden(true)
+        }
         if route != nil {
             HStack(spacing: 8) {
                 Text(metric.legend.low)
@@ -343,73 +445,10 @@ struct RunView: View {
                     if let value = note.value { Text(value).font(.displayBold(24, .title3)).fixedSize() }
                 }
                 Text(note.text).font(.subheadline).foregroundStyle(Color.muted)
+                if let span = note.span, span.count == 2 { Text(stretchName(span[0], span[1]).capitalizedFirst).font(.footnote.weight(.semibold)).padding(.top, 2) }
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func splits(_ splits: [RunDetail.Split]) -> some View {
-        // L'ultimo pezzo può essere corto: non può vincere
-        let fastest = splits.filter { $0.distanceM > 900 }.min { $0.paceSKm < $1.paceSKm }
-        let best = splits.map(\.paceSKm).min() ?? 1
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Km per km")
-            Card(spacing: 6) {
-                ForEach(splits) { s in
-                    HStack(spacing: 10) {
-                        Text(s.distanceM > 995 ? "\(s.index)" : Format.number(s.distanceM / 1000, 2)).font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Color.muted).frame(width: 34, alignment: .leading)
-                        GeometryReader { box in
-                            RoundedRectangle(cornerRadius: 8).fill(Metric.pace.color.opacity(s.id == fastest?.id ? 1 : 0.72))
-                                .frame(width: max(64, box.size.width * best / s.paceSKm))
-                                .overlay(alignment: .leading) {
-                                    Text(Format.clock(s.paceSKm)).font(.custom("RunAsOneDisplay-Bold", fixedSize: 20)).foregroundStyle(.white).padding(.leading, 10)
-                                }
-                                .overlay(alignment: .trailing) {
-                                    if s.id == fastest?.id { Image(systemName: "bolt.fill").font(.footnote).foregroundStyle(.white).padding(.trailing, 10) }
-                                }
-                        }
-                        .frame(height: 30)
-                        if let hr = s.avgHr {
-                            HStack(spacing: 3) {
-                                Image(systemName: "heart.fill").font(.caption2).foregroundStyle(Metric.heart.color)
-                                Text(Format.number(hr)).font(.subheadline.monospacedDigit())
-                            }
-                            .frame(width: 52, alignment: .trailing)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Chilometro \(s.index), \(Format.spoken(s.paceSKm)) al chilometro\(s.avgHr.map { ", \(Format.number($0)) battiti" } ?? "")\(s.id == fastest?.id ? ", il più veloce" : "")")
-                }
-            }
-        }
-    }
-
-    private func efforts(_ efforts: [RunDetail.Effort]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("I tratti più veloci")
-            Card(spacing: 0) {
-                ForEach(efforts) { e in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(name(e.distanceM)).font(.headline)
-                        Spacer()
-                        Text("\(Format.clock(e.paceSKm)) al km").font(.subheadline).foregroundStyle(Color.muted)
-                        Text(Format.clock(e.durationS)).font(.display(30, .title2)).frame(minWidth: 76, alignment: .trailing)
-                    }
-                    .padding(.vertical, 8)
-                    .accessibilityElement(children: .combine)
-                    if e.id != efforts.last?.id { Divider() }
-                }
-            }
-        }
-    }
-    private func name(_ metres: Double) -> String {
-        switch metres {
-        case 21097.5: "Mezza maratona"
-        case 42195: "Maratona"
-        case ..<1000: "\(Format.number(metres)) m"
-        default: "\(Format.number(metres / 1000)) km"
-        }
     }
 }
 
@@ -417,15 +456,19 @@ struct RunView: View {
 private struct Readout: View {
     let metric: Metric
     let track: Track
+    let ride: Bool
     let scrub: Scrub
 
     var body: some View {
         let point = scrub.km.flatMap(track.near)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(metric.text(point?.value ?? track.mean)).font(.display(46)).monospacedDigit()
-            Text(metric.unit).font(.subheadline).foregroundStyle(Color.muted)
-            Spacer()
-            Text(point.map { "al km \(Format.km($0.km))" } ?? (metric == .climb ? "quota media" : "media")).font(.subheadline).foregroundStyle(Color.muted)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(metric.text(point?.value ?? track.mean, ride)).font(.display(46)).monospacedDigit()
+                Text(metric.unit(ride)).font(.subheadline).foregroundStyle(Color.muted)
+                Spacer()
+                Text(point.map { "al km \(Format.km($0.km))" } ?? (metric == .climb ? "quota media" : "media")).font(.subheadline).foregroundStyle(Color.muted)
+            }
+            Text("Da \(metric.text(track.low, ride)) a \(metric.text(track.high, ride))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
         }
     }
 }
@@ -434,36 +477,46 @@ private struct Readout: View {
 private struct Plot: View, Equatable {
     let metric: Metric
     let track: Track
+    let flat: Track?
+    let ride: Bool
     let end: Double
     let scrub: Scrub
 
     nonisolated static func == (a: Plot, b: Plot) -> Bool {
-        a.metric == b.metric && a.end == b.end && a.track.points.count == b.track.points.count && a.track.mean == b.track.mean
+        a.metric == b.metric && a.end == b.end && a.track.points.count == b.track.points.count && a.track.mean == b.track.mean && a.flat?.mean == b.flat?.mean
     }
 
-    private var pad: Double { max((track.high - track.low) * 0.12, metric == .pace ? 0.1 : 3) }
+    private var pad: Double { max((track.high - track.low) * 0.12, metric == .pace ? 0.1 : metric == .stride ? 0.02 : 3) }
     private var floor: Double { max(0, track.low - pad) }
 
     var body: some View {
-        let floor = floor, scrub = scrub
-        Chart(track.points) { p in
-            // Chi si ferma finisce sul bordo, non fuori dal grafico
-            let y = max(p.value, floor)
-            AreaMark(x: .value("km", p.km), yStart: .value("base", floor), yEnd: .value(metric.rawValue, y), series: .value("tratto", p.piece))
-                .foregroundStyle(LinearGradient(colors: [metric.color.opacity(0.26), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                .interpolationMethod(.monotone)
-            LineMark(x: .value("km", p.km), y: .value(metric.rawValue, y), series: .value("tratto", p.piece))
-                .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.monotone)
+        let floor = floor, top = track.high + pad, scrub = scrub
+        Chart {
+            if let flat {
+                ForEach(flat.points) { p in
+                    LineMark(x: .value("km", p.km), y: .value("in piano", min(max(p.value, floor), top)), series: .value("tratto", "piano \(p.piece)"))
+                        .foregroundStyle(Color(hex: 0xb4b4c0)).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)).interpolationMethod(.monotone)
+                }
+            }
+            ForEach(track.points) { p in
+                // Chi si ferma finisce sul bordo, non fuori dal grafico
+                let y = max(p.value, floor)
+                AreaMark(x: .value("km", p.km), yStart: .value("base", floor), yEnd: .value(metric.rawValue, y), series: .value("tratto", "\(p.piece)"))
+                    .foregroundStyle(LinearGradient(colors: [metric.color.opacity(0.26), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("km", p.km), y: .value(metric.rawValue, y), series: .value("tratto", "\(p.piece)"))
+                    .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+            }
         }
         .chartXScale(domain: 0...end, range: .plotDimension(endPadding: 10))
-        .chartYScale(domain: floor...(track.high + pad))
+        .chartYScale(domain: floor...top)
         .chartXSelection(value: Binding(get: { scrub.last }, set: { scrub.move($0) }))
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in AxisValueLabel { if let km = v.as(Double.self) { Text(Format.km(km)) } } } }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
+            AxisMarks(position: .leading, values: metric.ticks(floor, top, ride)) { v in
                 AxisGridLine().foregroundStyle(Color.rule)
-                AxisValueLabel { if let y = v.as(Double.self) { Text(metric.text(y)) } }
+                AxisValueLabel { if let y = v.as(Double.self) { Text(metric.text(y, ride)) } }
             }
         }
         .chartOverlay { proxy in

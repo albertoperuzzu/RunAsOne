@@ -15,7 +15,7 @@ struct PathsView: View {
         ScenePage(title: "Percorsi", light: .alba, ids: club.squad(), route: route) { await feed.load() } head: {
             BigTitle("Percorsi").padding(.horizontal, 20).allowsHitTesting(false)
         } content: {
-            Loaded(value: paths, error: feed.error) { await feed.load() } content: { paths in
+            Loaded(value: paths, error: feed.error, blank: .paths) { await feed.load() } content: { paths in
                 if paths.isEmpty {
                     Empty(title: "La tua prima traccia", text: "Carica un file GPX: diventa un percorso in 3D da usare nelle uscite. Oppure salva la traccia di una corsa, dal suo menu.", action: "Carica GPX") { adding = true }
                 } else {

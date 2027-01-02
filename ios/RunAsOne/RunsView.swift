@@ -17,10 +17,10 @@ struct RunsView: View {
         } head: {
             BigTitle("Corse").padding(.horizontal, 20)
         } content: {
-            Loaded(value: engine.log, error: engine.message) { await engine.sync() } content: { log in
+            Loaded(value: engine.log, error: engine.message, blank: .runs) { await engine.sync() } content: { log in
                 if log.runs.isEmpty { EmptyCard() } else {
-                    Button { web = WebPage(title: "Analisi", path: "analysis") } label: {
-                        Row(icon: "chart.xyaxis.line", title: "Analisi completa", text: "Andamento, cuore, potenza e percorso. Da computer rende di più")
+                    NavigationLink(value: Place.trend) {
+                        Row(icon: "chart.xyaxis.line", title: "Analisi", text: "Come stai andando: allenamento, ritmo, cuore, record")
                     }
                     .buttonStyle(Press())
                 }

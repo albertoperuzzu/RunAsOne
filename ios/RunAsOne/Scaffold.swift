@@ -11,6 +11,9 @@ struct ScenePage<Head: View, Content: View>: View {
     var cheers = 0
     /// Al posto della squadra, un percorso in 3D.
     var route: Route3D?
+    /// Capitoli della pagina, per il menu che resta in alto.
+    var chapters: [Chapter] = []
+    var reading: Reading?
     let refresh: () async -> Void
     @ViewBuilder let head: Head
     @ViewBuilder let content: Content
@@ -20,6 +23,20 @@ struct ScenePage<Head: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        Chaptered(chapters: chapters, reading: reading, on: gone) { page }
+            .background(Color.paper.ignoresSafeArea())
+            .statusBar(light: !gone)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(gone ? .visible : .hidden, for: .navigationBar)
+            .toolbarColorScheme(gone ? .light : .dark, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).foregroundStyle(Color.ink).opacity(gone ? 1 : 0) } }
+            .onAppear { scene = scene ?? RunnerScene(light: light, ids: ids, foot: 62) }
+            .onChange(of: light) { scene?.setLight(light) }
+            .onChange(of: ids) { scene?.setSquad(ids) }
+            .onChange(of: cheers) { scene?.cheer() }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -43,17 +60,7 @@ struct ScenePage<Head: View, Content: View>: View {
         }
         .ignoresSafeArea(edges: .top)
         .clearTop(!gone)
-        .background(Color.paper.ignoresSafeArea())
-        .statusBar(light: !gone)
         .refreshable { await Task { await refresh() }.value }  // se la pagina si ridisegna SwiftUI annulla il giro: qui no
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(gone ? .visible : .hidden, for: .navigationBar)
-        .toolbarColorScheme(gone ? .light : .dark, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).foregroundStyle(Color.ink).opacity(gone ? 1 : 0) } }
-        .onAppear { scene = scene ?? RunnerScene(light: light, ids: ids, foot: 62) }
-        .onChange(of: light) { scene?.setLight(light) }
-        .onChange(of: ids) { scene?.setSquad(ids) }
-        .onChange(of: cheers) { scene?.cheer() }
     }
 }
 
@@ -170,14 +177,17 @@ struct Empty: View {
 struct Loaded<Value, Content: View>: View {
     let value: Value?
     let error: String?
+    /// Che forma avrà la pagina: si vede subito, al posto di una rotellina.
+    let blank: Skeleton.Kind
     let retry: () async -> Void
     @ViewBuilder let content: (Value) -> Content
     var body: some View {
-        if let value { content(value) } else if let error {
-            Empty(title: "Non si carica", text: error, action: "Riprova") { Task { await retry() } }
-        } else {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+        Group {
+            if let value { content(value) } else if let error {
+                Empty(title: "Non si carica", text: error, action: "Riprova") { Task { await retry() } }
+            } else { Skeleton(blank).transition(.opacity) }
         }
+        .animation(.easeOut(duration: 0.25), value: value == nil)
     }
 }
 
@@ -361,7 +371,7 @@ private struct Lightbox: View {
         NavigationStack {
             TabView(selection: $start) {
                 ForEach(photos) { photo in
-                    AsyncImage(url: Club.shared.file(photo.photoUrl)) { $0.resizable().scaledToFit() } placeholder: { ProgressView().tint(.white) }.tag(photo)
+                    AsyncImage(url: Club.shared.file(photo.photoUrl)) { $0.resizable().scaledToFit() } placeholder: { Bone(height: 280, radius: 0, color: .white.opacity(0.14)).gleaming() }.tag(photo)
                 }
             }
             .tabViewStyle(.page)

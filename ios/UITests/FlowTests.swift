@@ -110,6 +110,14 @@ final class FlowTests: XCTestCase {
         // Corse e percorsi
         tap("Corse")
         shot("17-corse", after: 3)
+        tap("Analisi")
+        shot("17a-analisi", after: 3)
+        app.swipeUp()
+        for (i, chapter) in ["Allenamento", "Ritmo", "Legami", "Record", "Archivio"].enumerated() {
+            tap(chapter)
+            shot("17\(["b", "c", "d", "e", "f"][i])-analisi-\(chapter.lowercased())", after: 2)
+        }
+        back()
         app.swipeUp()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'km, '")).element(boundBy: 2).tap()
         shot("18-corsa", after: 5)
@@ -117,6 +125,12 @@ final class FlowTests: XCTestCase {
         shot("19-corsa-grafico", after: 2)
         app.swipeUp()
         shot("20-corsa-sotto")
+        tap("Cuore")
+        shot("20a-corsa-cuore", after: 2)
+        app.swipeUp()
+        shot("20b-corsa-potenza")
+        tap("Legami")
+        shot("20c-corsa-legami", after: 2)
         tap("Condividi la corsa")
         shot("21-menu")
         tap("Salva tra i percorsi")

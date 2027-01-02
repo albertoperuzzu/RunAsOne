@@ -33,16 +33,32 @@ struct RunDetail: Codable {
     struct Split: Codable, Identifiable {
         let index: Int
         let distanceM, durationS, paceSKm: Double
-        let elevationGainM, avgHr: Double?
+        let startM, elevationGainM, avgHr: Double?
         var id: Int { index }
     }
     struct Effort: Codable, Identifiable {
         let distanceM, durationS, paceSKm: Double
+        let startM: Double?
         var id: Double { distanceM }
     }
-    struct Note: Codable, Hashable { let kind, tone, title, text: String; let value: String? }
+    struct Note: Codable, Hashable { let kind, tone, title, text: String; let value: String?; let span: [Double]? }
     struct Tip: Codable, Hashable { let title, text: String }
-    struct Analysis: Codable { let notes: [Note]; let improve: [Tip] }
+    struct Halves: Codable { let firstMps, secondMps: Double }
+    struct Heart: Codable { let driftPct, firstHr, secondHr: Double? }
+    struct Best: Codable { let seconds, watts, startM, endM: Double }
+    struct Power: Codable { let avg, first, second: Double?; let max: Double; let best: [Best] }
+    struct Terrain: Codable { let name: String; let distanceM, speedMps, adjustedMps: Double; let avgHr, avgPower: Double? }
+    struct Analysis: Codable {
+        let notes: [Note]
+        let improve: [Tip]
+        let halves: Halves?
+        let heart: Heart?
+        let power: Power?
+        let terrain: [Terrain]?
+        /// Velocità equivalente in piano, campione per campione.
+        let adjustedMps: [Double?]?
+        let adjustedAvgMps: Double?
+    }
 
     let activity: Run
     let streams: Streams?
@@ -61,6 +77,8 @@ struct RunLog {
     /// Dalla più recente.
     let runs: [Run]
     let months: [Month]
+    /// Battito più alto mai registrato.
+    let topHeart: Double
     /// Corse a piedi per giorno, "2027-01-02".
     private let days: [String: [Run]]
     /// Km a piedi per settimana, indicata dal suo lunedì.
@@ -80,6 +98,7 @@ struct RunLog {
         }
         for (_, runs) in days { weeks[Dates.iso(Dates.monday(runs[0].day)), default: 0] += runs.reduce(0) { $0 + $1.km } }
         self.months = months
+        topHeart = runs.compactMap(\.maxHr).max() ?? 0
         self.days = days
         self.weeks = weeks
     }

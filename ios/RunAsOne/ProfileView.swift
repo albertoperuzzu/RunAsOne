@@ -207,7 +207,7 @@ struct NoticesView: View {
                     Button { Task { await askAlerts(); await check() } } label: { Pill(title: "Attiva") }.buttonStyle(Press())
                 }
             }
-            Loaded(value: club.notices, error: club.error) { await club.load() } content: { notices in
+            Loaded(value: club.notices, error: club.error, blank: .notices) { await club.load() } content: { notices in
                 if notices.isEmpty { Empty(title: "Tutto tranquillo", text: "Quando la squadra scrive o crea un'uscita, lo vedi qui.") } else {
                     Card(spacing: 4) { ForEach(notices) { row($0) } }
                 }

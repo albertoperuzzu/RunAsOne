@@ -88,6 +88,7 @@ enum Place: Hashable {
     case team(Int)
     case event(team: Int, id: Int)
     case notices
+    case trend
 }
 
 /// Squadre, calendario, inviti e notifiche: ciò che serve a più schermate insieme.

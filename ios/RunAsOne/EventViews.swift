@@ -48,7 +48,7 @@ struct EventView: View {
             }
         } content: {
             if gone { Empty(title: "Non c'è più", text: "Questa uscita è stata eliminata.") } else {
-                Loaded(value: event, error: next.error ?? past.error) { await load() } content: { sections($0) }
+                Loaded(value: event, error: next.error ?? past.error, blank: .event) { await load() } content: { sections($0) }
             }
         }
         .toolbar {

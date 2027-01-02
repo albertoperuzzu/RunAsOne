@@ -56,6 +56,7 @@ struct MainView: View {
                         case .team(let id): TeamView(id: id)
                         case .event(let team, let id): EventView(team: team, id: id)
                         case .notices: NoticesView()
+                        case .trend: TrendScreen()
                         }
                     }
             }

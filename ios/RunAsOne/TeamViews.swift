@@ -9,7 +9,7 @@ struct TeamsView: View {
         ScenePage(title: "Squadre", light: .tramonto, ids: club.squad()) { await club.load() } head: {
             BigTitle("Squadre").padding(.horizontal, 20)
         } content: {
-            Loaded(value: club.teams, error: club.error) { await club.load() } content: { teams in
+            Loaded(value: club.teams, error: club.error, blank: .teams) { await club.load() } content: { teams in
                 if teams.isEmpty {
                     Empty(title: "Corri in compagnia", text: "Crea una squadra e invita i tuoi compagni, oppure aspetta un invito: lo trovi in Home.", action: "Crea squadra") { creating = true }
                 }
@@ -130,7 +130,7 @@ struct TeamView: View {
             }
             .padding(.horizontal, 20)
         } content: {
-            Loaded(value: team.value, error: team.error) { await load() } content: { team in
+            Loaded(value: team.value, error: team.error, blank: .team) { await load() } content: { team in
                 Picker("Sezione", selection: $page) { ForEach(Page.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                 switch page {
                 case .board: board(team)
@@ -167,7 +167,7 @@ struct TeamView: View {
     }
 
     @ViewBuilder private var events: some View {
-        Loaded(value: next.value, error: next.error) { await load() } content: { _ in
+        Loaded(value: next.value, error: next.error, blank: .tickets) { await load() } content: { _ in
             VStack(alignment: .leading, spacing: 10) {
                 if upcoming.isEmpty { Empty(title: "Strada libera", text: "Nessuna uscita in programma.") }
                 ForEach(upcoming) { event in
@@ -187,7 +187,7 @@ struct TeamView: View {
     }
 
     @ViewBuilder private var routes: some View {
-        Loaded(value: paths.value, error: paths.error) { await load() } content: { paths in
+        Loaded(value: paths.value, error: paths.error, blank: .paths) { await load() } content: { paths in
             if paths.isEmpty { Empty(title: "Ancora nessuna traccia", text: "I percorsi caricati dai compagni compaiono qui.") }
             VStack(spacing: 10) { ForEach(paths) { path in Button { open = .path(path) } label: { PathRow(path: path) }.buttonStyle(Press()) } }
         }
@@ -195,7 +195,7 @@ struct TeamView: View {
 
     @ViewBuilder private func board(_ team: Team) -> some View {
         Button { open = .post(nil) } label: { Pill(title: "Scrivi alla squadra") }.buttonStyle(Press())
-        Loaded(value: posts.value, error: posts.error) { await load() } content: { posts in
+        Loaded(value: posts.value, error: posts.error, blank: .posts) { await load() } content: { posts in
             if posts.isEmpty { Empty(title: "Silenzio, per ora", text: "Foto, cambi di orario, complimenti: scrivi il primo messaggio.") }
             ForEach(posts) { post in card(post, canEdit: post.user.id == club.me?.id || team.isAdmin) }
         }

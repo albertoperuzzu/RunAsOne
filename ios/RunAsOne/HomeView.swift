@@ -26,7 +26,7 @@ struct HomeView: View {
                     if let log = engine.log {
                         if log.runs.isEmpty { if engine.sending == nil, engine.lastSync != nil { EmptyCard() } } else { content(log) }
                     } else if engine.message == nil {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+                        Skeleton(.week).transition(.opacity)
                     }
                     if let teams = club.teams, !teams.isEmpty { strip(teams) }
                 }
@@ -93,7 +93,7 @@ struct HomeView: View {
                     .buttonStyle(Press(scale: 0.88)).accessibilityLabel("Il tuo profilo")
                 }
                 .padding(.horizontal, 20)
-                if events.isEmpty { greeting } else { deck }
+                if !events.isEmpty { deck } else if club.calendar == nil, club.error == nil { HeadBones().padding(.horizontal, 20) } else { greeting }
             }
             .foregroundStyle(.white)
             .padding(.top, 62)
@@ -426,6 +426,16 @@ private struct TrendView: View {
                 .frame(height: 84)
                 .animation(.easeOut(duration: 0.2), value: picked)
                 .sensoryFeedback(.selection, trigger: picked)
+                Divider()
+                NavigationLink(value: Place.trend) {
+                    HStack {
+                        Text("Guarda l'analisi").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.bold()).opacity(0.5)
+                    }
+                    .frame(minHeight: 32).contentShape(.rect)
+                }
+                .buttonStyle(Press())
             }
         }
     }

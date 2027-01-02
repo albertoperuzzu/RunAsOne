@@ -27,7 +27,7 @@ struct CalendarView: View {
         } head: {
             BigTitle("Calendario").padding(.horizontal, 20)
         } content: {
-            Loaded(value: club.calendar, error: club.error) { await club.load() } content: { _ in
+            Loaded(value: club.calendar, error: club.error, blank: .calendar) { await club.load() } content: { _ in
                 month(days)
                 if days.isEmpty {
                     Empty(title: "Strada libera", text: "Niente in programma. Tocca un giorno per aggiungere un'uscita, una gara o un promemoria.", action: "Aggiungi") {
