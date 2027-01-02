@@ -2,6 +2,7 @@ import SwiftUI
 
 extension Color {
     static let ink = Color(red: 0.063, green: 0.063, blue: 0.078)
+    static let hot = Color(red: 0.788, green: 0.188, blue: 0.059)
     static let muted = Color(red: 0.4, green: 0.4, blue: 0.43)
     static let paper = Color(red: 0.949, green: 0.949, blue: 0.969)
 }
@@ -32,19 +33,16 @@ struct Page<Content: View>: View {
                         Image("Hero").resizable().scaledToFill().frame(height: 440).accessibilityHidden(true)
                     }
                     .clipped()
-                    .overlay(alignment: .bottomLeading) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(title)
-                                .font(.system(size: 46, weight: .black).width(.condensed).italic())
-                                .minimumScaleFactor(0.6).lineLimit(1)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(subtitle).font(.callout.weight(.medium))
-                        }
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.35), radius: 8, y: 1)
-                        .padding(.horizontal, 20).padding(.bottom, 48)
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 46, weight: .black).width(.condensed).italic())
+                            .minimumScaleFactor(0.6).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(subtitle).foregroundStyle(Color.muted)
                     }
-                VStack(alignment: .leading, spacing: 18) { content }
+                    content
+                }
                     .padding(.horizontal, 18).padding(.vertical, 26)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.paper, in: .rect(topLeadingRadius: 34, topTrailingRadius: 34))
@@ -91,7 +89,7 @@ struct MainButton: View {
 struct ErrorText: View {
     let text: String?
     var body: some View {
-        if let text { Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Color.accentColor) }
+        if let text { Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Color.hot) }
     }
 }
 
@@ -172,7 +170,7 @@ struct ConsentView: View {
 
     private func row(_ icon: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.title3).foregroundStyle(Color.accentColor).frame(width: 30)
+            Image(systemName: icon).font(.title3).foregroundStyle(Color.hot).frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(text).font(.subheadline).foregroundStyle(Color.muted)
@@ -190,7 +188,7 @@ struct HomeView: View {
         Page(title: engine.sending == nil ? "Tutto a posto" : "Invio le corse", subtitle: subtitle) {
             Card {
                 if let sending = engine.sending {
-                    ProgressView(value: Double(sending.done), total: Double(max(sending.total, 1)))
+                    ProgressView(value: Double(sending.done), total: Double(max(sending.total, 1))).tint(Color.hot)
                     Text("\(sending.done) di \(sending.total)").font(.subheadline).foregroundStyle(Color.muted)
                 } else if engine.sentCount == 0, engine.lastSync != nil {
                     Text("Nessuna corsa trovata").font(.headline)
