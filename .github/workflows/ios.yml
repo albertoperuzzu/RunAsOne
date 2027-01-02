@@ -25,7 +25,7 @@ jobs:
             -destination generic/platform=iOS -derivedDataPath /tmp/release CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning:|\*\*"
 
   prova:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
