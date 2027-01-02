@@ -97,7 +97,8 @@ def get_team(
                 "name": user.name,
                 "profile_img_url": profile_img,
                 "role": l.role,
-                "activities": user.activities
+                # Battito: dato di salute, lo vede solo il proprietario
+                "activities": [a.model_dump(exclude={"avg_hr", "max_hr"}) for a in user.activities]
             })
 
             for a in user.activities:
