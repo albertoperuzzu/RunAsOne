@@ -41,6 +41,7 @@ struct MainView: View {
         }
         .tint(.hot)
         .sensoryFeedback(.selection, trigger: router.tab)
+        .modifier(MinimizeTabBar())
     }
 
     private struct Stack<Content: View>: View {
@@ -61,6 +62,17 @@ struct MainView: View {
                     }
             }
             .tint(.primary)  // bianco sulla scena, nero sul foglio
+        }
+    }
+}
+
+/// Su iOS 26 e successivi la barra in basso si riduce da sola scorrendo in basso, come nelle altre app.
+private struct MinimizeTabBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
         }
     }
 }

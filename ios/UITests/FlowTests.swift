@@ -24,6 +24,21 @@ final class FlowTests: XCTestCase {
     private func tap(_ label: String, line: UInt = #line) { find(label, line: line).tap() }
     private func see(_ text: String, line: UInt = #line) { _ = find(text, app.staticTexts, line: line) }
 
+    /// Su iOS 26 la barra in basso si riduce scorrendo in basso: prima di cambiare scheda la si riapre.
+    private func tab(_ label: String, line: UInt = #line) {
+        let wish = app.tabBars.buttons[label]
+        if !wish.exists || !wish.isHittable {
+            // Con la barra ridotta resta il solo pulsante della scheda attiva: toccalo per riaprirla.
+            let buttons = app.tabBars.firstMatch.buttons.allElementsBoundByIndex
+            if buttons.count == 1 {
+                buttons[0].tap()
+            } else if let compact = buttons.first(where: { $0.isSelected }) {
+                compact.tap()
+            }
+        }
+        tap(label, line: line)
+    }
+
     /// La voce esiste anche se il capitolo è ancora fuori schermo. Controlla il titolo dopo il salto.
     private func jump(_ chapter: String, shot name: String, line: UInt = #line) {
         tap(chapter, line: line)
@@ -74,7 +89,7 @@ final class FlowTests: XCTestCase {
         shot("06-home-sotto")
 
         // Calendario
-        tap("Calendario")
+        tab("Calendario")
         shot("07-calendario", after: 2)
         tap("Aggiungi al calendario")
         shot("08-nuova-uscita")
@@ -87,7 +102,7 @@ final class FlowTests: XCTestCase {
         shot("10-calendario-sotto")
 
         // Squadra
-        tap("Squadre")
+        tab("Squadre")
         shot("11-squadre", after: 2)
         tap("Navigli Runners")
         see("Che mattinata")
@@ -117,7 +132,7 @@ final class FlowTests: XCTestCase {
         shot("16-persone")
 
         // Corse e percorsi
-        tap("Corse")
+        tab("Corse")
         shot("17-corse", after: 3)
         tap("Analisi")
         shot("17a-analisi", after: 3)
@@ -142,14 +157,14 @@ final class FlowTests: XCTestCase {
         tap("Salva tra i percorsi")
         tap("Salva")
         XCTAssertTrue(app.navigationBars["Salva tra i percorsi"].waitForNonExistence(timeout: 20))
-        tap("Percorsi")
+        tab("Percorsi")
         shot("22-percorsi", after: 4)
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'salita'")).firstMatch.tap()
         shot("23-percorso", after: 5)
         tap("Fine")
 
         // Uscita di un'altra persona, con percorso
-        tap("Home")
+        tab("Home")
         tap("Domani")
         see("La squadra")
         shot("24-uscita", after: 4)
@@ -193,7 +208,7 @@ final class FlowTests: XCTestCase {
         _ = find("Crea la tua squadra")
         declineSaving(wait: 10)
         shot("29-home-vuota", after: 3)
-        tap("Squadre")
+        tab("Squadre")
         shot("30-squadre-vuote", after: 2)
 
         // Squadra con la foto presa dal rullino
