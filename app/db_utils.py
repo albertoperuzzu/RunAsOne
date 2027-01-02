@@ -32,6 +32,10 @@ def get_month_range():
     return start, end
 
 
+# Colonna -> campo del riepilogo Garmin. "duration" esclude le pause, come time_s nelle serie.
+GARMIN_SUMMARY = {"duration": "duration", "avg_hr": "averageHR", "max_hr": "maxHR"}
+
+
 def save_activities(filtered: list, user_id: int, db: Session):
     for act in filtered:
         garmin_id = act.get("activityId")
@@ -75,12 +79,18 @@ def save_activities(filtered: list, user_id: int, db: Session):
                     avg_speed=act.get("averageSpeed"),
                     max_speed=act.get("maxSpeed"),
                     elev_high=act.get("maxElevation"),
+                    **{column: act.get(key) or None for column, key in GARMIN_SUMMARY.items()},
                 )
                 db.add(new_activity)
             except Exception as e:
                 print(f"Errore durante la creazione dell'attività: {e}")
-        elif poly and not existing.summary_polyline:
-            existing.summary_polyline = poly
+        else:
+            if poly and not existing.summary_polyline:
+                existing.summary_polyline = poly
+            # Le corse importate prima che questi dati venissero salvati si completano qui
+            for column, key in GARMIN_SUMMARY.items():
+                if getattr(existing, column) is None and act.get(key):
+                    setattr(existing, column, act[key])
             db.add(existing)
     try:
         db.commit()

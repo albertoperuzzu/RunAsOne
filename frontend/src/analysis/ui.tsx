@@ -10,6 +10,10 @@ export const COLORS = {
   cadence: "#a8650c",
   time: "#3d3d4a",
   stride: "#7b6a58",
+  load: "#8a6d00",
+  fitness: "#8a6d00",
+  fatigue: "#b23a9a",
+  form: "#101014",
 } as const;
 
 export type Tab = { id: string; label: string };
@@ -89,6 +93,12 @@ export function Kpis({ items, className = "" }: { items: Kpi[]; className?: stri
     </dl>
   );
 }
+
+export const Trio = ({ items }: { items: ([string, string] | null)[] }) => (
+  <dl className="an-trio">
+    {items.filter((i) => i != null).map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="an-num">{value}</dd></div>)}
+  </dl>
+);
 
 /** Barra orizzontale con il valore dentro. */
 export function Bar({ share, color, delay = 0, children }: { share: number; color: string; delay?: number; children?: ReactNode }) {

@@ -87,6 +87,67 @@ export function ColumnChart({ label, data, formatY, tooltip, color, current, hei
   );
 }
 
+type StackedProps = {
+  label: string;
+  /** values: dal basso verso l'alto, uno per colore. */
+  data: { label: string; values: number[] }[];
+  colors: string[];
+  formatY: (v: number) => string;
+  tooltip: (i: number) => ReactNode;
+  height?: number;
+};
+
+export function StackedChart({ label, data, colors, formatY, tooltip, height = 260 }: StackedProps) {
+  const { ref, width } = useWidth();
+  const [hover, setHover] = useState<number | null>(null);
+  const sums = data.map((d) => d.values.reduce((a, b) => a + b, 0));
+  const highest = Math.max(...sums, 0) || 1;
+  const ticks = niceTicks(0, highest, 4);
+  const max = Math.max(ticks[ticks.length - 1], highest);
+  const left = Math.max(...ticks.map((t) => formatY(t).length)) * 8 + 14;
+  const innerW = Math.max(width - left, 0), innerH = height - M.top - M.bottom;
+  const band = innerW / data.length;
+  const barW = Math.min(40, Math.max(band * 0.68, 2));
+  const y = (v: number) => M.top + innerH * (1 - v / max);
+  const every = Math.ceil(data.length / Math.max(1, Math.floor(innerW / (Math.max(...data.map((d) => d.label.length)) * 7 + 6))));
+  const last = data.length - 1;
+  return (
+    <div className="an-chart" ref={ref}>
+      {width > 0 && (
+        <svg
+          height={height} role="img" aria-label={label} tabIndex={0}
+          onPointerLeave={() => setHover(null)} onBlur={() => setHover(null)}
+          onKeyDown={(e) => { const i = moveIndex(e, hover, data.length); if (i !== undefined) setHover(i); }}
+        >
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={left} x2={width} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+              <text x={left - 10} y={y(t) + 4} textAnchor="end">{formatY(t)}</text>
+            </g>
+          ))}
+          {data.map((d, i) => {
+            const starts = d.values.map((_, z) => d.values.slice(0, z).reduce((a, b) => a + b, 0));
+            return (
+              <g key={i}>
+                <g opacity={hover == null || hover === i ? 1 : 0.4}>
+                  {d.values.map((v, z) => {
+                    // 2 px di stacco tra una zona e l'altra, tolti dalla parte alta
+                    const top = y(starts[z] + v), h = y(starts[z]) - top, gap = starts[z] + v < sums[i] - 1e-9 && h > 3 ? 2 : 0;
+                    return h > 0 && <rect key={z} x={left + band * i + (band - barW) / 2} y={top + gap} width={barW} height={h - gap} rx={Math.min(2, h / 2)} fill={colors[z]} />;
+                  })}
+                </g>
+                {(last - i) % every === 0 && <text x={left + band * (i + 0.5)} y={height - 4} textAnchor="middle">{d.label}</text>}
+                <rect x={left + band * i} y={M.top} width={band} height={innerH} fill="transparent" onPointerMove={() => setHover(i)} />
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      {hover != null && data[hover] && <Tooltip x={left + band * (hover + 0.5)} width={width}>{tooltip(hover)}</Tooltip>}
+    </div>
+  );
+}
+
 export type Line = {
   ys: Series;
   color: string;
@@ -107,6 +168,8 @@ type LineProps = {
   time?: boolean;
   /** Parte da zero invece che dal minimo dei dati. */
   zero?: boolean;
+  /** Valore di riferimento: sempre visibile e con una linea più marcata. */
+  base?: number;
   /** Margine minimo per misure piccole, sotto l'unità. */
   tight?: boolean;
   /** Ignora il 2% di valori estremi nel calcolo della scala (soste, picchi GPS). */
@@ -120,7 +183,7 @@ type LineProps = {
 };
 
 export function LineChart({
-  label, xs, lines = [], dots, xTicks, formatY, invert, time, zero, robust, tight,
+  label, xs, lines = [], dots, xTicks, formatY, invert, time, zero, base, robust, tight,
   height = 240, hover, onHover, onSelect, tooltip, highlight,
 }: LineProps) {
   const { ref, width } = useWidth();
@@ -133,6 +196,7 @@ export function LineChart({
   const cut = robust ? Math.floor(values.length * 0.02) : 0;
   let lo = zero ? 0 : values[cut];
   let hi = values[values.length - 1 - cut];
+  if (base != null) { lo = Math.min(lo, base); hi = Math.max(hi, base); }
   const pad = Math.max((hi - lo) * 0.08, time ? 5 : tight ? 0.02 : 1);
   hi += pad;
   if (!zero) lo -= pad;
@@ -199,6 +263,7 @@ export function LineChart({
               <text x={M.left - 8} y={y(t) + 4} textAnchor="end">{formatY(t)}</text>
             </g>
           ))}
+          {base != null && <line x1={M.left} x2={width - M.right} y1={y(base)} y2={y(base)} stroke="var(--mut)" />}
           {xTicks.map((t) => (
             <text key={t.value} x={x(t.value)} y={height - 6} textAnchor="middle">{t.label}</text>
           ))}

@@ -48,7 +48,7 @@ export default function AnalysisPage() {
         <RunList activities={data} selected={id ? Number(id) : null} />
       </aside>
       <main className="an-board">
-        {id ? <RunView key={id} id={Number(id)} activities={data} /> : <TrendView activities={data} />}
+        {id ? <RunView key={id} id={Number(id)} activities={data} /> : <TrendView activities={data} onThreshold={refresh} />}
       </main>
     </div>
   );

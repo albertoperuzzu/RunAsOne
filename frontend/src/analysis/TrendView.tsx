@@ -10,29 +10,34 @@ import {
   DASH, formatDay, formatDayYear, formatDuration, formatHours, formatKm, formatMonth, formatNumber, formatRate, rateFromSpeed,
 } from "./format";
 import { lightAt, useCount, useSeen } from "./motion";
+import FitnessCard from "./FitnessCard";
 import LinkChart, { type Question } from "./LinkChart";
 import type { Measure } from "./link";
 import SquadScene from "./SquadScene";
 import Thumb from "./Thumb";
+import RecordsCard from "./RecordsCard";
+import ZonesCard from "./ZonesCard";
+import ThresholdTile from "./ThresholdTile";
 import type { ActivitySummary } from "./types";
 import { useAnalysis } from "./useAnalysis";
 
-type Metric = "distance" | "duration" | "elevation";
+type Metric = "distance" | "duration" | "elevation" | "load";
 const METRICS: { id: Metric; label: string }[] = [
   { id: "distance", label: "Distanza" },
   { id: "duration", label: "Tempo" },
   { id: "elevation", label: "Dislivello" },
+  { id: "load", label: "Punteggio" },
 ];
 const PERIOD_TEXT: Record<Period, string> = {
   "4w": "Ultime 4 settimane", "13w": "Ultimi 3 mesi", "26w": "Ultimi 6 mesi", "52w": "Ultimo anno", all: "Da sempre",
 };
 
 const formatMetric = (metric: Metric, v: number) =>
-  metric === "distance" ? formatKm(v) : metric === "duration" ? formatHours(v) : `${formatNumber(v)} m`;
+  metric === "distance" ? formatKm(v) : metric === "duration" ? formatHours(v) : metric === "load" ? `${formatNumber(v)} punti` : `${formatNumber(v)} m`;
 
 const uscite = (n: number) => `${n} ${n === 1 ? "uscita" : "uscite"}`;
 
-export default function TrendView({ activities }: { activities: ActivitySummary[] }) {
+export default function TrendView({ activities, onThreshold }: { activities: ActivitySummary[]; onThreshold: () => void }) {
   const available = SPORTS.filter((s) => activities.some((a) => s.categories.includes(a.category)))
     // "Solo corsa" e "Solo trail" servono solo se ci sono entrambi
     .filter((s) => (s.id !== "run" && s.id !== "trail")
@@ -48,12 +53,12 @@ export default function TrendView({ activities }: { activities: ActivitySummary[
     const list = inRange(all, current);
     const monthly = (current.end.getTime() - current.start.getTime()) / 86_400_000 > 371;
     const paced = list.filter((a) => a.distance_m >= 1000 && a.avg_speed_mps);
+    // Se lo storico comincia a metà del periodo precedente il confronto sarebbe falsato
+    const beforeList = previous && all.length && new Date(all[0].date) < addDays(previous.start, 7) ? inRange(all, previous) : null;
     return {
-      list, current, monthly,
+      list, all, beforeList, current, monthly,
       now: totals(list),
-      // Se lo storico comincia a metà del periodo precedente il confronto sarebbe falsato
-      before: previous && all.length && new Date(all[0].date) < addDays(previous.start, 7)
-        ? totals(inRange(all, previous)) : null,
+      before: beforeList && totals(beforeList),
       volume: buckets(list, current, monthly ? "month" : "week"),
       load: trainingLoad(all, current),
       paced: { points: paced, trend: rollingSpeed(all, paced) },
@@ -109,6 +114,9 @@ export default function TrendView({ activities }: { activities: ActivitySummary[
           <Section id="allenamento" title="Allenamento">
             <Volume view={view} />
             <Load view={view} />
+            <FitnessCard activities={activities} range={view.current} xTicks={timeTicks(view.current)} />
+            <ZonesCard key={thresholdKey(activities)} list={view.list} buckets={view.volume} monthly={view.monthly} />
+            <ThresholdTile onSaved={onThreshold} />
           </Section>
           <Section id="ritmo" title="Ritmo e distanze">
             <Pace key={`${period}${sport}`} view={view} speed={speed} />
@@ -118,6 +126,7 @@ export default function TrendView({ activities }: { activities: ActivitySummary[
             <Tile title="Cosa influenza cosa" subtitle="Ogni punto è una corsa, cliccalo per aprirla"><Links list={view.list} speed={speed} /></Tile>
           </Section>
           <Section id="archivio" title="Record e archivio">
+            <RecordsCard list={view.list} before={view.beforeList} all={view.all} timeTicks={timeTicks} />
             <Memorable list={view.list} speed={speed} />
             <ActivityTable list={view.list} speed={speed} />
           </Section>
@@ -126,6 +135,9 @@ export default function TrendView({ activities }: { activities: ActivitySummary[
     </>
   );
 }
+
+/** Cambia quando cambia la soglia: le zone vanno rilette. */
+const thresholdKey = (list: ActivitySummary[]) => [...new Set(list.map((a) => a.load && `${a.load.method}${a.load.threshold}`))].join();
 
 const QUESTIONS: Question[] = [
   { label: "Cuore e passo", x: "heart", y: "pace", color: "date" },
@@ -200,7 +212,7 @@ function Volume({ view }: { view: View }) {
   const name = (b: { start: Date }) => (view.monthly ? formatMonth(b.start) : `Settimana del ${formatDayYear(b.start)}`);
   const label = METRICS.find((m) => m.id === metric)!.label;
   const title = view.monthly ? "Ogni mese" : "Ogni settimana";
-  const unit = metric === "distance" ? "km" : metric === "duration" ? "h" : "m";
+  const unit = metric === "distance" ? "km" : metric === "duration" ? "h" : metric === "load" ? "" : "m";
   return (
     <ChartCard
       className="s7"
@@ -213,13 +225,13 @@ function Volume({ view }: { view: View }) {
     >
       <ColumnChart
         key={`${metric}${rows.length}`} current
-        color={metric === "distance" ? COLORS.distance : metric === "duration" ? COLORS.time : COLORS.climb}
+        color={metric === "distance" ? COLORS.distance : metric === "duration" ? COLORS.time : metric === "load" ? COLORS.load : COLORS.climb}
         label={`${label}, ${title.toLowerCase()}`}
         data={rows.map((b) => ({
           label: view.monthly ? formatMonth(b.start) : formatDay(b.start),
           value: metric === "distance" ? b.value / 1000 : metric === "duration" ? b.value / 3600 : b.value,
         }))}
-        formatY={(v) => `${formatNumber(v, v % 1 ? 1 : 0)} ${unit}`}
+        formatY={(v) => `${formatNumber(v, v % 1 ? 1 : 0)} ${unit}`.trim()}
         tooltip={(i) => (
           <>
             <b className="an-num">{formatMetric(metric, rows[i].value)}</b>
@@ -369,7 +381,7 @@ function Distances({ bins }: { bins: { label: string; count: number }[] }) {
   );
 }
 
-type SortKey = "date" | "distance_m" | "duration_s" | "avg_speed_mps" | "elevation_gain_m" | "avg_hr" | "avg_power" | "avg_cadence";
+type SortKey = "load" | "date" | "distance_m" | "duration_s" | "avg_speed_mps" | "elevation_gain_m" | "avg_hr" | "avg_power" | "avg_cadence";
 const FIRST_ROWS = 10;
 
 function ActivityTable({ list, speed }: { list: ActivitySummary[]; speed: boolean }) {
@@ -381,12 +393,14 @@ function ActivityTable({ list, speed }: { list: ActivitySummary[]; speed: boolea
     { key: "duration_s", label: "Tempo" },
     { key: "avg_speed_mps", label: speed ? "Velocità" : "Passo" },
     { key: "elevation_gain_m", label: "Dislivello" },
+    ...(list.some((a) => a.load) ? [{ key: "load" as const, label: "Punteggio" }] : []),
     ...(list.some((a) => a.avg_hr) ? [{ key: "avg_hr" as const, label: "Cuore" }] : []),
     ...(list.some((a) => a.avg_power) ? [{ key: "avg_power" as const, label: "Potenza" }] : []),
     ...(list.some((a) => a.avg_cadence) ? [{ key: "avg_cadence" as const, label: "Cadenza" }] : []),
   ];
   const rows = [...list].sort((a, b) => {
-    const x = a[sort.key], y = b[sort.key];
+    const pick = (r: ActivitySummary) => (sort.key === "load" ? r.load?.score ?? null : r[sort.key]);
+    const x = pick(a), y = pick(b);
     if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // i mancanti in fondo
     return (x < y ? -1 : x > y ? 1 : 0) * (sort.desc ? -1 : 1);
   });
@@ -399,6 +413,7 @@ function ActivityTable({ list, speed }: { list: ActivitySummary[]; speed: boolea
       case "elevation_gain_m": return a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m`;
       case "avg_hr": return a.avg_hr == null ? DASH : `${formatNumber(a.avg_hr)} bpm`;
       case "avg_power": return a.avg_power == null ? DASH : `${formatNumber(a.avg_power)} W`;
+      case "load": return <span className="an-num">{formatNumber(a.load?.score)}</span>;
       case "avg_cadence": return formatNumber(a.avg_cadence);
     }
   };

@@ -1,5 +1,27 @@
 export type Category = "run" | "trail" | "hike" | "ride" | "other";
 
+/** Punteggio dell'uscita: 100 è un'ora alla soglia. */
+export type Load = {
+  score: number;
+  intensity: number; // 1 = soglia
+  method: "pace" | "heart";
+  value: number; // passo equivalente in piano (s/km) oppure battito medio
+  threshold: number;
+  rough: boolean; // calcolato dalla media, senza i dati di dettaglio
+};
+
+export type ZoneKind = "heart" | "pace";
+
+export type Threshold = {
+  /** Primo valore delle zone dalla 2 alla 5: bpm e s/km. */
+  zones: Record<ZoneKind, number[] | null>;
+  pace_s_km: number | null;
+  hr: number | null;
+  pace_s_km_estimated: boolean;
+  hr_estimated: boolean;
+  proposal: { pace_s_km: number; hr: number | null; activity_id: number; name: string; date: string } | null;
+};
+
 export type ActivitySummary = {
   id: number;
   name: string;
@@ -15,6 +37,11 @@ export type ActivitySummary = {
   avg_cadence: number | null;
   source: string | null;
   has_streams: boolean;
+  load: Load | null;
+  /** Secondi nelle 5 zone, null se mancano i dati o la soglia. */
+  zones: Record<ZoneKind, number[] | null> | null;
+  /** Metri -> secondi del tratto più veloce. null: dettagli mancanti o attività non di corsa. */
+  efforts: Record<string, number> | null;
 };
 
 export type Series = (number | null)[];
@@ -96,4 +123,5 @@ export type ActivityDetail = {
   splits: Split[];
   best_efforts: BestEffort[];
   analysis: Analysis | null;
+  threshold: Threshold;
 };
