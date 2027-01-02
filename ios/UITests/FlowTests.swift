@@ -44,6 +44,12 @@ final class FlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(count.waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["Email"].exists)
+
+        app.buttons["Esci"].firstMatch.tap()
+        let confirm = app.buttons.matching(identifier: "Esci").allElementsBoundByIndex.last(where: \.isHittable)
+        shot("4-uscita")
+        confirm?.tap()
+        XCTAssertTrue(email.waitForExistence(timeout: 10))
     }
 
     private func allowHealth(_ app: XCUIApplication) {
