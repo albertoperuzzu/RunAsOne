@@ -34,6 +34,7 @@ struct GateView: View {
             if signing { login } else { welcome }
         }
         .foregroundStyle(.white)
+        .statusBar(light: true)
         .onAppear {
             if engine.message != nil { open() }  // sessione scaduta: si va dritti all'accesso
             withAnimation(still ? nil : .spring(duration: 0.7, bounce: 0.25)) { landed = true }
@@ -56,7 +57,7 @@ struct GateView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: -34) {
+            VStack(alignment: .leading, spacing: -26) {
                 ForEach(Array(["Run", "As", "One"].enumerated()), id: \.offset) { i, word in
                     Text(word)
                         .offset(x: landed ? 0 : -320)

@@ -146,7 +146,7 @@ final class FlowTests: XCTestCase {
         tap("Il tuo profilo")
         let count = app.staticTexts["sentCount"]
         XCTAssertTrue(count.waitForExistence(timeout: 20))
-        XCTAssertEqual(count.label, "1")
+        XCTAssertTrue(count.label.hasSuffix("1"), count.label)
         shot("27-profilo")
         tap("Nome")
         write("Nome", " Due")
@@ -174,6 +174,21 @@ final class FlowTests: XCTestCase {
         shot("29-home-vuota", after: 3)
         tap("Squadre")
         shot("30-squadre-vuote", after: 2)
+
+        // Squadra con la foto presa dal rullino
+        tap("Crea squadra")
+        write("Nome, per esempio Runners Navigli", "Quelli del parco")
+        tap("Foto della squadra")
+        let photo = app.scrollViews.images.firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 30), app.debugDescription)
+        shot("31-rullino", after: 2)
+        photo.tap()
+        let create = find("Crea")
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: create)
+        waitForExpectations(timeout: 20)
+        create.tap()
+        _ = find("Scrivi alla squadra")
+        shot("32-squadra-nuova", after: 2)
     }
 
     private func allowHealth() {

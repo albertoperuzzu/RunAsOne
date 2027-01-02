@@ -6,7 +6,7 @@ struct TeamsView: View {
     @State private var creating = false
 
     var body: some View {
-        ScenePage(title: "Squadre", light: .tramonto, ids: club.squad(), height: 300) { await club.load() } head: {
+        ScenePage(title: "Squadre", light: .tramonto, ids: club.squad()) { await club.load() } head: {
             BigTitle("Squadre").padding(.horizontal, 20)
         } content: {
             Loaded(value: club.teams, error: club.error) { await club.load() } content: { teams in
@@ -119,14 +119,14 @@ struct TeamView: View {
 
     var body: some View {
         ScenePage(title: team.value?.name ?? summary?.name ?? "Squadra", light: upcoming.first?.light ?? .mattina,
-                  ids: team.value?.members.map(\.id) ?? club.squad(id), height: 320) {
+                  ids: team.value?.members.map(\.id) ?? club.squad(id)) {
             await load()
         } head: {
-            HStack(alignment: .bottom, spacing: 14) {
+            HStack(spacing: 14) {
                 if let image = team.value?.imageUrl ?? summary?.imageUrl {
                     Remote(path: image).frame(width: 64, height: 64).clipShape(.circle).overlay(Circle().stroke(.white, lineWidth: 2))
                 }
-                BigTitle(team.value?.name ?? summary?.name ?? "")
+                BigTitle(team.value?.name ?? summary?.name ?? "").lineLimit(1)
             }
             .padding(.horizontal, 20)
         } content: {

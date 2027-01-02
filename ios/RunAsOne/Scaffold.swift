@@ -6,7 +6,7 @@ struct ScenePage<Head: View, Content: View>: View {
     let title: String
     var light: Light
     var ids: [Int]
-    var height: CGFloat = 330
+    var height: CGFloat = 360
     var cheers = 0
     /// Al posto della squadra, un percorso in 3D.
     var route: Route3D?
@@ -33,7 +33,7 @@ struct ScenePage<Head: View, Content: View>: View {
                                 return view.scaleEffect(y > 0 ? 1 + y / height : 1, anchor: .bottom).offset(y: y < 0 && !still ? -y * 0.38 : 0)
                             }
                     }
-                    head.foregroundStyle(.white).padding(.top, 106)
+                    head.foregroundStyle(.white).padding(.top, 104)
                 }
                 .frame(height: height)
                 .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 110 } action: { gone = $0 }
@@ -42,6 +42,7 @@ struct ScenePage<Head: View, Content: View>: View {
         }
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
+        .statusBar(light: !gone)
         .refreshable { await refresh() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(gone ? .visible : .hidden, for: .navigationBar)

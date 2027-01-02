@@ -34,6 +34,8 @@ struct HomeView: View {
         }
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
+        .modifier(TopVeil(on: heroGone))
+        .statusBar(light: !heroGone)
         .refreshable { await engine.refresh() }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $profileOpen) { ProfileView() }
@@ -97,7 +99,7 @@ struct HomeView: View {
         }
         .frame(height: 470)
         .clipped()
-        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 40 } action: { heroGone = $0 }
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 62 } action: { heroGone = $0 }
     }
 
     private var deck: some View {
@@ -289,7 +291,7 @@ struct RunRow: View {
         .background(dark ? Color.ink : .white, in: .rect(cornerRadius: 26))
         .contentShape(.rect(cornerRadius: 26))
         .accessibilityElement(children: .combine)
-        .task { await engine.loadRoutes(near: run) }
+        .task(id: run.id) { await engine.loadRoutes(near: run) }
     }
 
     private var numbers: String {

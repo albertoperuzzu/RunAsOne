@@ -155,3 +155,24 @@ struct Bib: ViewModifier {
             .frame(width: 13, height: 13).shadow(color: .black.opacity(0.3), radius: 1, y: 1)
     }
 }
+
+/// Ora e batteria bianche sopra le scene, nere sul foglio. SwiftUI non lo lascia scegliere con il tema chiaro.
+private struct StatusBar: ViewModifier {
+    let light: Bool
+    func body(content: Content) -> some View { content.onAppear(perform: set).onChange(of: light, set) }
+    private func set() { UIApplication.shared.setStatusBarStyle(light ? .lightContent : .darkContent, animated: true) }
+}
+extension View {
+    func statusBar(light: Bool) -> some View { modifier(StatusBar(light: light)) }
+}
+
+/// Senza barra in alto, il testo che scorre non deve finire sotto l'orologio.
+struct TopVeil: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        ZStack(alignment: .top) {
+            content
+            Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top).opacity(on ? 1 : 0).animation(.easeOut(duration: 0.2), value: on)
+        }
+    }
+}

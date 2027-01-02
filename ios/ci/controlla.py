@@ -38,5 +38,7 @@ assert [i["title"] for i in call("/calendar_items", token=token)] == ["Maratona"
 paths = call("/paths/", token=token)
 assert len(paths) == 1 and paths[0]["summary_polyline"], paths
 assert call("/db/getUserInfo", token=token)["name"] == "Prova Due"
-assert call("/login", b"username=nuova%40example.com&password=nuova-1234")["nickname"] == "Nuova"
+new = call("/login", b"username=nuova%40example.com&password=nuova-1234")
+assert new["nickname"] == "Nuova"
+assert [(t["name"], t["is_admin"]) for t in call("/db/getTeams", token=new["access_token"])] == [("Quelli del parco", True)]
 print("OK")

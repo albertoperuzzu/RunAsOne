@@ -20,7 +20,7 @@ struct RunsView: View {
     private var linked: Bool { engine.profile?.garmin == true }
 
     var body: some View {
-        ScenePage(title: "Corse", light: .alba, ids: [club.me?.id ?? engine.profile?.userId ?? 1], height: 300, cheers: engine.arrivals) {
+        ScenePage(title: "Corse", light: .alba, ids: [club.me?.id ?? engine.profile?.userId ?? 1], cheers: engine.arrivals) {
             if linked { await garmin.sync() }
             await engine.sync()
         } head: {

@@ -22,7 +22,7 @@ struct CalendarView: View {
 
     var body: some View {
         let days = days, next = days.first { !$0.events.isEmpty }?.events.first
-        ScenePage(title: "Calendario", light: next?.light ?? .mattina, ids: club.squad(next?.teamId), height: 300) {
+        ScenePage(title: "Calendario", light: next?.light ?? .mattina, ids: club.squad(next?.teamId)) {
             await club.load()
         } head: {
             BigTitle("Calendario").padding(.horizontal, 20)

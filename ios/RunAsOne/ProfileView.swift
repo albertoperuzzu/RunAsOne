@@ -195,7 +195,7 @@ struct NoticesView: View {
     @State private var canAsk = false
 
     var body: some View {
-        ScenePage(title: "Notifiche", light: .notte, ids: club.squad(), height: 300) { await club.load() } head: {
+        ScenePage(title: "Notifiche", light: .notte, ids: club.squad()) { await club.load() } head: {
             BigTitle("Notifiche").padding(.horizontal, 20)
         } content: {
             if canAsk {

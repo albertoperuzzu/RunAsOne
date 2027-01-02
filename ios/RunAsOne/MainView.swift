@@ -55,6 +55,7 @@ struct MainView: View {
                         }
                     }
             }
+            .tint(.primary)  // bianco sulla scena, nero sul foglio
         }
     }
 }

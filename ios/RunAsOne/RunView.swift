@@ -117,6 +117,7 @@ struct RunView: View {
         }
         .ignoresSafeArea(edges: .top)
         .background(Color.paper.ignoresSafeArea())
+        .statusBar(light: !heroGone)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(heroGone ? .visible : .hidden, for: .navigationBar)
         .toolbarColorScheme(heroGone ? .light : .dark, for: .navigationBar)
@@ -316,7 +317,7 @@ struct RunView: View {
                 PointMark(x: .value("km", point.km), y: .value(metric.rawValue, max(point.value, floor))).symbolSize(70).foregroundStyle(metric.color)
             }
         }
-        .chartXScale(domain: 0...end)
+        .chartXScale(domain: 0...end, range: .plotDimension(endPadding: 10))
         .chartYScale(domain: floor...(track.high + pad))
         .chartXSelection(value: $mark)
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in AxisValueLabel { if let km = v.as(Double.self) { Text(Format.km(km)) } } } }
