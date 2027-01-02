@@ -171,6 +171,7 @@ final class FlowTests: XCTestCase {
         shot("28-registrazione")
         tap("Crea l'account")
         _ = find("Crea la tua squadra")
+        declineSaving(wait: 10)
         shot("29-home-vuota", after: 3)
         tap("Squadre")
         shot("30-squadre-vuote", after: 2)
@@ -191,25 +192,44 @@ final class FlowTests: XCTestCase {
         shot("32-squadra-nuova", after: 2)
     }
 
+    /// iOS propone di salvare la password quando vuole lui, anche sopra altre schermate.
+    private func declineSaving(wait: Double = 0) {
+        let limit = Date(timeIntervalSinceNow: wait)
+        repeat {
+            for host in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+                let no = host.buttons.matching(NSPredicate(format: "label IN {'Non ora', 'Not Now'}")).firstMatch
+                if no.exists { return no.tap() }
+            }
+            if wait > 0 { Thread.sleep(forTimeInterval: 0.5) }
+        } while Date() < limit
+    }
+
+    /// Fino a iOS 26 basta "Attiva tutte" e "Consenti". Da iOS 27: tutti gli argomenti, "Continua" in fondo
+    /// alla lista, poi quanti dati passati condividere e "Consenti".
     private func allowHealth() {
-        let sheet = XCUIApplication(bundleIdentifier: "com.apple.HealthPrivacyService")
-        for _ in 0..<30 {
-            for host in [app, sheet] {
-                let all = host.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Turn On All', 'Attiva tutte', 'Attiva tutto'}")).firstMatch
-                guard all.exists else { continue }
-                all.tap()
-                // Scrittura e lettura possono stare su due schermate.
-                for _ in 0..<3 {
-                    let ok = host.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Consenti', 'Done', 'Next', 'Fine', 'Avanti'}")).firstMatch
-                    guard ok.waitForExistence(timeout: 3) else { break }
-                    ok.tap()
-                    if all.waitForExistence(timeout: 2) { all.tap() }
-                }
-                return
+        let consent = app.staticTexts["Collega l'Apple Watch"]
+        let any = app.descendants(matching: .any)
+        let all = any.matching(NSPredicate(format: "label IN {'Turn On All', 'Attiva tutte', 'Attiva tutto'}")).firstMatch
+        let topics = any.matching(identifier: "UIA.Health.AuthSheet.AllCategoryButton").firstMatch
+        let past = any.matching(NSPredicate(format: "label == 'Tutti i dati registrati e futuri'")).firstMatch
+        let list = any.matching(NSPredicate(format: "identifier BEGINSWITH 'UIA.Health.'")).firstMatch
+        // Il "Continua" dell'app sta sotto, spento: conta solo quello di Salute.
+        let go = app.buttons.matching(NSPredicate(format: "enabled == true AND label IN {'Allow', 'Consenti', 'Done', 'Next', 'Fine', 'Avanti', 'Continua'}"))
+        var selected = false, picked = false, allowed = false
+        for _ in 0..<40 {
+            declineSaving()
+            if allowed, !consent.exists { return }
+            if all.exists { all.tap() } else if !selected, topics.exists { topics.tap(); selected = true }
+            if !picked, past.exists { past.tap(); picked = true }
+            if let ok = go.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                ok.tap()
+                allowed = true
+            } else if list.exists {
+                app.swipeUp()
             }
             sleep(1)
         }
         shot("salute-non-trovata")
-        XCTFail("Schermata di Salute non trovata\n" + app.debugDescription + "\n" + sheet.debugDescription)
+        XCTFail("Consenso a Salute non riuscito\n" + app.debugDescription)
     }
 }

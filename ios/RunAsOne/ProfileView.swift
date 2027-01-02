@@ -17,9 +17,11 @@ struct ProfileView: View {
         NavigationStack {
             List {
                 Section {
+                    let id = club.me?.id ?? engine.profile?.userId ?? 1
+                    let portrait = club.me?.profileImgUrl
                     HStack(spacing: 16) {
                         PhotosPicker(selection: $photo, matching: .images) {
-                            Portrait(id: club.me?.id ?? engine.profile?.userId ?? 1, photo: club.me?.profileImgUrl, size: 84)
+                            Portrait(id: id, photo: portrait, size: 84)
                                 .opacity(saving ? 0.4 : 1).overlay { if saving { ProgressView() } }
                                 .overlay(alignment: .bottomTrailing) {
                                     Image(systemName: "camera.fill").font(.footnote).foregroundStyle(.white).frame(width: 30, height: 30).background(Color.ink, in: .circle)

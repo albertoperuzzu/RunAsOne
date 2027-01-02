@@ -20,7 +20,7 @@ import json, sys
 phones = [d for k, v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")]
 print(phones[-1]["udid"])')}"
 xcodebuild test -project ios/RunAsOne.xcodeproj -scheme RunAsOne -destination "id=$PHONE" \
-  -derivedDataPath "$OUT/build" -resultBundlePath "$OUT/prova.xcresult" 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning: |Test Case|\*\*" || FAILED=1
+  -derivedDataPath "${BUILD:-$OUT/build}" -collect-test-diagnostics never -resultBundlePath "$OUT/prova.xcresult" 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning: |Test Case|\*\*" || FAILED=1
 xcrun xcresulttool export attachments --path "$OUT/prova.xcresult" --output-path "$OUT/schermate" || true
 [ -z "${FOTO:-}" ] || python3 ios/ci/foto.py "$OUT/schermate"
 [ -z "${FAILED:-}" ] || { grep -v '^INFO\|200 OK' "$OUT/server.log" | tail -30; exit 1; }

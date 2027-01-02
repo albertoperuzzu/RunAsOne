@@ -205,10 +205,11 @@ struct PhotoField: View {
     @State private var failed = false
 
     var body: some View {
+        let hasCurrent = Club.shared.file(current) != nil
         PhotosPicker(selection: $item, matching: .images) {
             HStack(spacing: 14) {
                 Group {
-                    if let data, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() } else if Club.shared.file(current) != nil {
+                    if let data, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() } else if hasCurrent {
                         Remote(path: current)
                     } else {
                         Image(systemName: "photo.badge.plus").font(.title3).foregroundStyle(Color.muted)

@@ -12,7 +12,7 @@ Dove guardare: `SyncEngine` le corse, `Club` squadre, calendario e notifiche, `S
 1. Apri `ios/RunAsOne.xcodeproj` con Xcode 26 o successivo.
 2. Target RunAsOne, Signing & Capabilities: scegli il tuo Team. Se Xcode dice che `app.runasone.ios` è già preso, cambia il Bundle Identifier.
 3. Collega l'iPhone, selezionalo in alto e premi Run.
-4. Nell'app: accedi, Continua, "Attiva tutte", "Consenti".
+4. Nell'app: accedi, Continua, "Attiva tutte", "Consenti". Da iOS 27: "Seleziona tutti gli argomenti", "Continua" in fondo alla lista, "Tutti i dati registrati e futuri", "Consenti".
 
 Il server in produzione deve avere la versione di `app/apple_health.py` uscita insieme all'app.
 

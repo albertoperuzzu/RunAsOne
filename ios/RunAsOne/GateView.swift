@@ -257,7 +257,7 @@ struct ConsentView: View {
                         row("lock.fill", "Cosa vedi solo tu", "Battito, potenza e tutta l'analisi.")
                     }
                     VStack(spacing: 12) {
-                        Text("Nella prossima schermata premi **Attiva tutte**, poi **Consenti**.").font(.subheadline).foregroundStyle(Color.muted)
+                        Text(steps).font(.subheadline).foregroundStyle(Color.muted)
                         if let message = engine.message { Text(message).font(.subheadline.weight(.medium)).foregroundStyle(Color.hotText) }
                         Button {
                             busy = true
@@ -278,6 +278,15 @@ struct ConsentView: View {
         .background(Color.paper.ignoresSafeArea())
         .scrollBounceBehavior(.basedOnSize)
         .onAppear { scene = scene ?? RunnerScene(light: .alba, ids: [engine.profile?.userId ?? 1], foot: 62) }
+    }
+
+    /// Da iOS 27 Salute chiede in due schermate, e nella seconda quante corse passate condividere.
+    private var steps: LocalizedStringKey {
+        if #available(iOS 27, *) {
+            "Ora seleziona **tutti gli argomenti**, scorri in fondo e premi **Continua**. Poi scegli **Tutti i dati** e premi **Consenti**."
+        } else {
+            "Nella prossima schermata premi **Attiva tutte**, poi **Consenti**."
+        }
     }
 
     private func row(_ icon: String, _ title: String, _ text: String) -> some View {

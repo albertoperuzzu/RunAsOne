@@ -227,7 +227,7 @@ final class SyncEngine: ObservableObject {
             return await running.value
         }
         let task = Task {
-            let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.running?.cancel() }
+            let background = UIApplication.shared.beginBackgroundTask { self.running?.cancel() }
             repeat {
                 again = false
                 await pass()

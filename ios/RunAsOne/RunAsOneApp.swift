@@ -46,6 +46,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /// Un tocco sull'avviso apre la squadra.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        if let team = response.notification.request.content.userInfo["team"] as? Int { await Router.shared.open(.team(team), in: .teams) }
+        if let team = response.notification.request.content.userInfo["team"] as? Int { Router.shared.open(.team(team), in: .teams) }
     }
 }
