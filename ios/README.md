@@ -1,9 +1,11 @@
 # App iPhone
 
+Per riprendere il lavoro: [HANDOFF.md](HANDOFF.md).
+
 Tutto RunAsOne, nativo in SwiftUI: uscite, calendario, squadre, bacheca, percorsi, corse, notifiche e profilo. Stesso account e stessi dati del sito.
 In più legge le corse da Salute (quindi da Apple Watch) e le manda a RunAsOne da sola, anche ad app chiusa.
 
-Restano pagine del sito, aperte nell'app già con l'accesso fatto: analisi completa, Strava e Ultrahuman. Una funzione nuova del sito va aggiunta anche qui.
+Restano pagine del sito, aperte nell'app già con l'accesso fatto: Strava e Ultrahuman. Una funzione nuova del sito va aggiunta anche qui.
 
 Dove guardare: `SyncEngine` le corse, `Club` squadre, calendario e notifiche, `Scaffold` lo scheletro delle schermate. `RunnerScene` e `Route3D` sono la versione Swift di `frontend/src/design/scene.ts` e `Route.tsx`: se cambiano i personaggi da una parte, vanno cambiati anche dall'altra.
 
