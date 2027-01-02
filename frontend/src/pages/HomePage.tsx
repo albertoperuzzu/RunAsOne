@@ -11,6 +11,7 @@ import { CountUp, Logo, Screen } from "../design/ui";
 import { useUser } from "../context/UserContext";
 import { useLoad, useReturn } from "../lib/api";
 import { addDays, capital, clock, day, dayName, hour, isoDay, km, lightFor, monday, movingTime, shortDate } from "../lib/format";
+import { lastLabel, lastSport } from "../lib/sport";
 import { teamGradient, useMe, useTeams } from "../lib/me";
 import type { Activity, CalendarEvent, Invite, TeamSummary } from "../lib/types";
 
@@ -29,6 +30,8 @@ export default function HomePage() {
   useReturn(reloadActivities);
   const invites = useLoad<Invite[]>("/handle_invites/check_invites");
   const events = useMemo(() => calendar.data?.slice(0, 6) ?? [], [calendar.data]);
+
+  const sport = useMemo(() => lastSport(activities), [activities]);
 
   const scene = useRef<Scene | null>(null);
   const deck = useRef<HTMLDivElement>(null);
@@ -55,7 +58,7 @@ export default function HomePage() {
     <>
       <Screen
         height="max(412px, calc(59svh + 34px))"
-        art={<RunnerScene lights={lights} ids={squad} onReady={(s) => { scene.current = s; }} />}
+        art={<RunnerScene lights={lights} ids={squad} sport={sport} onReady={(s) => { scene.current = s; }} />}
         bar={<><Logo /><BellButton /><button className="r-glass overflow-hidden" aria-label="Il tuo profilo" onClick={() => navigate("/profile")}>{me && <Face id={me.id} photo={me.profile_img_url} size={44} />}</button></>}
         head={events.length ? (
           <>
@@ -170,7 +173,7 @@ function Week({ activities }: { activities: Activity[] }) {
       </section>
       <Link to={`/activities/${last.id}`} className="r-last mt-5">
         <RouteGlyph encoded={last.summary_polyline} seed={0} />
-        <span><small>Ultima corsa, {dayName(day(last.date)).toLowerCase()}</small><b>{last.name}</b><em>{km((last.distance ?? 0) / 1000)} km{time ? ` in ${clock(time)}` : ""}</em></span>
+        <span><small>{lastLabel(last.activity_type)}, {dayName(day(last.date)).toLowerCase()}</small><b>{last.name}</b><em>{km((last.distance ?? 0) / 1000)} km{time ? ` in ${clock(time)}` : ""}</em></span>
         <ChevronRight size={20} />
       </Link>
     </>

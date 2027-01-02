@@ -53,7 +53,7 @@ export default function TeamPage() {
                 <>
                   {upcoming.length ? <div className="r-list">{upcoming.map((e, i) => <EventTicket key={e.id} event={e} teamId={t.id} i={i} />)}</div> : <Empty title="Strada libera" text="Nessuna uscita in programma." />}
                   <button className="r-btn wide mt-4" onClick={() => setForm("event")}><Plus />Nuova uscita</button>
-                  {done.length > 0 && <><h2 className="mt-8 mb-3">Già corse</h2><div className="r-list">{done.map((e, i) => <EventTicket key={e.id} event={e} teamId={t.id} past i={i} />)}</div></>}
+                  {done.length > 0 && <><h2 className="mt-8 mb-3">Già fatte</h2><div className="r-list">{done.map((e, i) => <EventTicket key={e.id} event={e} teamId={t.id} past i={i} />)}</div></>}
                 </>
               ))}
               {tab === "percorsi" && (paths.error ? <Failure text={paths.error} retry={paths.reload} /> : !paths.data ? <Loading /> : paths.data.length === 0 ? <Empty title="Ancora nessuna traccia" text="I percorsi caricati dai compagni compaiono qui." /> : (

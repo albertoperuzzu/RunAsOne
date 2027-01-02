@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Scene, type Light } from "../design/scene";
+import { savedSport } from "../lib/sport";
 import { animateWhileVisible } from "./motion";
 
 /** Il paesaggio illustrato con la squadra che corre. Un clic su un corridore lo fa saltare. */
@@ -11,6 +12,7 @@ export default function SquadScene({ light, count = 5 }: { light: Light; count?:
     const s = new Scene(canvas);
     scene.current = s;
     s.keys = [light];
+    s.setSport(savedSport());
     s.setSquad(Array.from({ length: count }, (_, i) => i + 1));
     s.setPosition(0);
     const resize = new ResizeObserver(() => s.resize());
