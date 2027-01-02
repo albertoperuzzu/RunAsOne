@@ -33,6 +33,17 @@ export function useApi() {
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Qualcosa non ha funzionato. Riprova.");
 
+/** Chiama `fn` quando si torna sulla pagina: intanto l'iPhone può aver inviato una corsa. */
+export function useReturn(fn: () => void) {
+  const latest = useRef(fn);
+  useEffect(() => { latest.current = fn; });
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === "visible") latest.current(); };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+}
+
 /** Legge un percorso dell'API. `null` come percorso: non leggere ancora. */
 export function useLoad<T>(path: string | null) {
   const api = useApi();

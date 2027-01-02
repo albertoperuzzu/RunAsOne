@@ -4,13 +4,14 @@ import os
 os.environ.setdefault("SECRET_KEY", "test")
 os.environ.setdefault("ALGORITHM", "HS256")
 
+import gpxpy
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app import analysis, apple_health, db_search
+from app import analysis, apple_health, db_search, garmin_api
 from app.activity_streams import ActivityStream, normalize_streams
 from app.apple_health import Workout, build_streams
 from app.auth_helpers import get_current_user
@@ -57,6 +58,7 @@ def client_of(db, user_id):
     app.include_router(apple_health.router, prefix="/apple_health")
     app.include_router(analysis.router, prefix="/analysis")
     app.include_router(db_search.router, prefix="/db")
+    app.include_router(garmin_api.router, prefix="/garmin_api")
     app.dependency_overrides[get_session] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: db.get(User, user_id)
     return TestClient(app)
@@ -134,8 +136,31 @@ def test_rejects_invalid(client, bad):
     assert send(client, **bad).status_code == 422
 
 
-def test_team_does_not_see_heart_rate(db, client):
+def test_team_page_does_not_carry_runs(db, client):
+    """Né battito né tracce: con lo storico di tutti la risposta supererebbe il limite di Vercel."""
     send(client)
-    members = client_of(db, 2).get("/db/teams/1").json()["members"]
-    run = next(m for m in members if m["id"] == 1)["activities"][0]
-    assert run["distance"] == 3600 and "avg_hr" not in run and "max_hr" not in run
+    team = client_of(db, 2).get("/db/teams/1").json()
+    assert len(team["members"]) == 2
+    assert "activities" not in team and all("activities" not in m for m in team["members"])
+
+
+def test_warm_up_is_a_separate_run(db, client):
+    assert send(client, seconds=240).json() == {"result": "imported"}
+    later = {"start": "2026-12-01T18:04:10+01:00", "end": "2026-12-01T18:30:00+01:00"}
+    assert send(client, uuid="u2", **later).json() == {"result": "imported"}
+    twin = {"start": "2026-12-01T18:06:00+01:00", "end": "2026-12-01T18:29:00+01:00"}
+    assert send(client, uuid="u3", **twin).json() == {"result": "skipped"}
+
+
+def test_route_is_light_but_faithful():
+    square = [(45 + min(i, 100) / 1e4, 9 + max(0, i - 100) / 1e4) for i in range(201)]
+    assert apple_health.simplify(square) == [square[0], square[100], square[200]]
+
+
+def test_gpx_from_saved_run(db, client):
+    send(client)
+    a = db.exec(select(Activity)).one()
+    res = client.get(f"/garmin_api/{a.id}/export_gpx")
+    points = gpxpy.parse(res.text).tracks[0].segments[0].points
+    assert res.status_code == 200 and len(points) > 1000 and points[0].elevation == 100
+    assert client_of(db, 2).get(f"/garmin_api/{a.id}/export_gpx").status_code == 404

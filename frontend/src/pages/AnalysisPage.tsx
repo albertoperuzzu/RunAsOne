@@ -8,13 +8,15 @@ import SquadScene from "../analysis/SquadScene";
 import TrendView from "../analysis/TrendView";
 import type { ActivitySummary } from "../analysis/types";
 import { useAnalysis } from "../analysis/useAnalysis";
+import { useReturn } from "../lib/api";
 import "../design/tokens.css";
 import "../analysis/analysis.css";
 
 /** Cruscotto: a sinistra tutte le uscite, a destra i riquadri dell'andamento o della corsa scelta. */
 export default function AnalysisPage() {
   const { id } = useParams();
-  const { data, error, loading, retry } = useAnalysis<ActivitySummary[]>("/activities");
+  const { data, error, loading, retry, refresh } = useAnalysis<ActivitySummary[]>("/activities");
+  useReturn(refresh);
   const light = useMemo(() => lightAt(new Date()), []);
 
   if (!data?.length) {

@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from app.database import get_session
+from app.activity_streams import ActivityStream
+from app.paths import _build_gpx
 from app.models import User, Activity
 from app.db_utils import save_activities
 from sqlmodel import Session, select
@@ -133,6 +135,28 @@ def import_history(
         raise HTTPException(status_code=500, detail=f"Errore durante l'import dello storico Garmin: {str(e)}")
 
 
+def _gpx_response(activity_id: int, gpx: bytes):
+    return StreamingResponse(
+        content=iter([gpx]),
+        media_type="application/gpx+xml",
+        headers={"Content-Disposition": f"attachment; filename=activity_{activity_id}.gpx"}
+    )
+
+
+def _saved_gpx(activity: Activity, db: Session) -> bytes:
+    """Corse non Garmin: il GPX si costruisce dai dati salvati."""
+    row = db.get(ActivityStream, activity.id)
+    points = []
+    if row and "lat" in row.data and "lng" in row.data:
+        altitude = row.data.get("altitude_m") or [None] * len(row.data["lat"])
+        points = [p for p in zip(row.data["lat"], row.data["lng"], altitude) if p[0] is not None and p[1] is not None]
+    if not points and activity.summary_polyline:
+        points = polyline_encoder.decode(activity.summary_polyline)
+    if len(points) < 2:
+        raise HTTPException(status_code=404, detail="Questa corsa non ha una traccia GPS.")
+    return _build_gpx(activity.name, points)
+
+
 @router.get("/{activity_id}/export_gpx")
 def export_gpx(
     activity_id: int,
@@ -148,7 +172,7 @@ def export_gpx(
     if not activity:
         raise HTTPException(status_code=404, detail="Attività non trovata")
     if activity.garmin_id is None:
-        raise HTTPException(status_code=404, detail="GPX disponibile solo per le attività Garmin")
+        return _gpx_response(activity_id, _saved_gpx(activity, db))
 
     garmin = get_garmin_client(current_user)
 
@@ -157,10 +181,6 @@ def export_gpx(
             activity.garmin_id,
             dl_fmt=garminconnect.Garmin.ActivityDownloadFormat.GPX
         )
-        return StreamingResponse(
-            content=iter([gpx_data]),
-            media_type="application/gpx+xml",
-            headers={"Content-Disposition": f"attachment; filename=activity_{activity_id}.gpx"}
-        )
+        return _gpx_response(activity_id, gpx_data)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Errore durante il download GPX: {str(e)}")

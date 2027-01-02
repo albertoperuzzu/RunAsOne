@@ -47,10 +47,10 @@ def _store_gpx(gpx_bytes: bytes) -> str:
 
 
 def _build_gpx(name: str, points: list) -> bytes:
-    """Solo la traccia: niente orari né quote, che l'attività salvata non ha."""
+    """Traccia da punti (lat, lng) o (lat, lng, quota). Niente orari: l'attività salvata non ha il fuso."""
     gpx = gpxpy.gpx.GPX()
     track = gpxpy.gpx.GPXTrack(name=name)
-    track.segments.append(gpxpy.gpx.GPXTrackSegment([gpxpy.gpx.GPXTrackPoint(lat, lng) for lat, lng in points]))
+    track.segments.append(gpxpy.gpx.GPXTrackSegment([gpxpy.gpx.GPXTrackPoint(p[0], p[1], elevation=p[2] if len(p) > 2 else None) for p in points]))
     gpx.tracks.append(track)
     return gpx.to_xml().encode("utf-8")
 

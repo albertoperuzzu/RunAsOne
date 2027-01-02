@@ -8,6 +8,7 @@ export type Activity = {
   avg_speed?: number | null; // m/s
   duration?: number | null; // secondi, se la fonte lo fornisce
   activity_type?: string | null;
+  source?: string | null; // "apple_health" dall'app per iPhone
   date: string;
   summary_polyline?: string | null;
 };

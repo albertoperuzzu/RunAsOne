@@ -83,7 +83,6 @@ def get_team(
         select(UserTeamLink).where(UserTeamLink.team_id == team_id)
     ).all()
     members = []
-    activities = []
     for l in member_links:
         user = db.get(User, l.user_id)
         if user:
@@ -96,36 +95,15 @@ def get_team(
                 "email": user.email,
                 "name": user.name,
                 "profile_img_url": profile_img,
-                "role": l.role,
-                # Battito: dato di salute, lo vede solo il proprietario
-                "activities": [a.model_dump(exclude={"avg_hr", "max_hr"}) for a in user.activities]
+                "role": l.role
             })
-
-            for a in user.activities:
-                activities.append({
-                    "id": a.id,
-                    "name": a.name,
-                    "distance": a.distance,
-                    "summary_polyline": a.summary_polyline,
-                    "date": a.date,
-                    "elevation": a.elevation,
-                    "avg_speed": a.avg_speed,
-                    "activity_type": a.activity_type,
-                    "user": {
-                        "username": user.name,
-                        "profile_img_url": profile_img,
-                    },
-                })
-
-    activities.sort(key=lambda x: x["date"], reverse=True)
 
     return {
         "id": team.id,
         "name": team.name,
         "image_url": team.image_url,
         "is_admin": link.role == "admin",
-        "members": members,
-        "activities": activities
+        "members": members
     }
 
 
