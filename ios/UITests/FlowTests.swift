@@ -24,6 +24,15 @@ final class FlowTests: XCTestCase {
     private func tap(_ label: String, line: UInt = #line) { find(label, line: line).tap() }
     private func see(_ text: String, line: UInt = #line) { _ = find(text, app.staticTexts, line: line) }
 
+    /// La voce esiste anche se il capitolo è ancora fuori schermo. Controlla il titolo dopo il salto.
+    private func jump(_ chapter: String, shot name: String, line: UInt = #line) {
+        tap(chapter, line: line)
+        shot(name, after: 2)
+        // Il titolo del capitolo ha un identificatore stabile: "Cuore", per esempio, compare anche nelle tabelle.
+        let title = app.staticTexts["chapter-\(chapter.lowercased())"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5) && title.isHittable, "Titolo non visibile: \(chapter)", line: line)
+    }
+
     private func write(_ field: String, _ text: String, clear: Bool = false, line: UInt = #line) {
         let box = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@ OR (label == %@ AND elementType IN {49, 50, 52})", field, field)).firstMatch
         if !box.waitForExistence(timeout: 15) { XCTFail("Non trovo il campo \(field)\n" + app.debugDescription, line: line) }
@@ -48,9 +57,7 @@ final class FlowTests: XCTestCase {
         see("Email o password sbagliate.")
         shot("02-accesso")
         write("Password", "prova-1234\n", clear: true)
-        _ = find("Continua")
         declineSaving(wait: 8)  // può comparire proprio sopra Salute
-        tap("Continua", line: #line)
         allowHealth()
 
         // Home
@@ -116,8 +123,7 @@ final class FlowTests: XCTestCase {
         shot("17a-analisi", after: 3)
         app.swipeUp()
         for (i, chapter) in ["Allenamento", "Ritmo", "Legami", "Record", "Archivio"].enumerated() {
-            tap(chapter)
-            shot("17\(["b", "c", "d", "e", "f"][i])-analisi-\(chapter.lowercased())", after: 2)
+            jump(chapter, shot: "17\(["b", "c", "d", "e", "f"][i])-analisi-\(chapter.lowercased())")
         }
         back()
         app.swipeUp()
@@ -127,12 +133,10 @@ final class FlowTests: XCTestCase {
         shot("19-corsa-grafico", after: 2)
         app.swipeUp()
         shot("20-corsa-sotto")
-        tap("Cuore")
-        shot("20a-corsa-cuore", after: 2)
+        jump("Cuore", shot: "20a-corsa-cuore")
         app.swipeUp()
         shot("20b-corsa-potenza")
-        tap("Legami")
-        shot("20c-corsa-legami", after: 2)
+        jump("Legami", shot: "20c-corsa-legami")
         tap("Condividi la corsa")
         shot("21-menu")
         tap("Salva tra i percorsi")
@@ -236,7 +240,28 @@ final class FlowTests: XCTestCase {
         for _ in 0..<70 {  // su un simulatore appena azzerato Salute parte con calma
             declineSaving()
             if allowed, !consent.exists { return }
-            if all.exists, all.isHittable { all.tap() } else if !selected, topics.exists, topics.isHittable { topics.tap(); selected = true }
+            if !selected {
+                if all.exists, all.isHittable {
+                    all.tap()
+                } else if topics.exists, topics.isHittable {
+                    topics.tap()
+                } else if topics.exists || all.exists {
+                    // Su un simulatore nuovo la lista può comparire prima del comando in alto.
+                    // Se scorriamo subito fino in fondo, "Attiva tutte" resta fuori schermo.
+                    app.swipeDown()
+                    sleep(1)
+                    continue
+                } else {
+                    // La sheet di Salute può arrivare dopo un tocco perso mentre il sistema
+                    // sta chiudendo l'avviso della password: riprova il "Continua" dell'app.
+                    if consent.exists, !list.exists, let start = app.buttons.matching(NSPredicate(format: "enabled == true AND label IN {'Continua', 'Continue'}")).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                        start.tap()
+                    }
+                    sleep(1)
+                    continue
+                }
+                selected = true
+            }
             if !picked, past.exists, past.isHittable { past.tap(); picked = true }
             if let ok = go.allElementsBoundByIndex.first(where: { $0.isHittable }) {
                 ok.tap()

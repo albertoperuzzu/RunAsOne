@@ -338,37 +338,40 @@ struct RunView: View {
     /// Prima la risposta, poi le prove: com'è andata, i grafici, e da lì passo, cuore, potenza, salite e legami.
     @ViewBuilder private func sections(_ story: RunStory) -> some View {
         let d = story.detail
-        if let notes = d.analysis?.notes, !notes.isEmpty {
-            ChapterBox(chapter: .told, reading: reading) {
-                Card(spacing: 18) { ForEach(notes, id: \.self) { note($0) } }
-                if let tips = d.analysis?.improve, !tips.isEmpty { next(tips) }
-            }
-        }
         if let reason = d.streamsError {
             Card(spacing: 4) {
                 Text("Solo il riepilogo").font(.headline)
                 Text(reason).font(.subheadline).foregroundStyle(Color.muted)
             }
         }
-        if !tracks.isEmpty {
-            Later(milliseconds: 250) {
+        if tracks.isEmpty { mapButton }
+        ChapterList(chapters: Chapter.of(story)) { chapter in
+            switch chapter {
+            case .told:
+                ChapterBox(chapter: .told, reading: reading) {
+                    Card(spacing: 18) { ForEach(d.analysis?.notes ?? [], id: \.self) { note($0) } }
+                    if let tips = d.analysis?.improve, !tips.isEmpty { next(tips) }
+                }
+            case .charts:
                 ChapterBox(chapter: .charts, text: "Tieni il dito sul grafico per leggere ogni punto", reading: reading) {
                     chart
                     mapButton
                 }
+            case .pace:
+                PaceChapter(detail: d, ride: ride, reading: reading)
+            case .heart:
+                HeartChapter(detail: d, beats: story.beats, highest: max(engine.log?.topHeart ?? 0, story.beats.keys.max() ?? 0), reading: reading)
+            case .power:
+                if let power = d.analysis?.power { PowerChapter(power: power, perKm: story.watts, reading: reading) }
+            case .ground:
+                if let terrain = d.analysis?.terrain {
+                    GroundChapter(terrain: terrain, flat: d.analysis?.adjustedAvgMps, ride: ride, reading: reading)
+                }
+            case .links:
+                LinksChapter(key: "\(run.id) \(story.stretches.count)", stretches: story.stretches, ride: ride, reading: reading)
+            default:
+                EmptyView()
             }
-        } else { mapButton }
-        // Uno alla volta: tutti insieme terrebbero fermo lo schermo
-        if d.splits.count > 1 || !d.bestEfforts.isEmpty { Later(milliseconds: 500) { PaceChapter(detail: d, ride: ride, reading: reading) } }
-        if !story.beats.isEmpty {
-            Later(milliseconds: 620) { HeartChapter(detail: d, beats: story.beats, highest: max(engine.log?.topHeart ?? 0, story.beats.keys.max() ?? 0), reading: reading) }
-        }
-        if let power = d.analysis?.power { Later(milliseconds: 740) { PowerChapter(power: power, perKm: story.watts, reading: reading) } }
-        if let terrain = d.analysis?.terrain, terrain.count > 1 {
-            Later(milliseconds: 860) { GroundChapter(terrain: terrain, flat: d.analysis?.adjustedAvgMps, ride: ride, reading: reading) }
-        }
-        if story.stretches.count > 2 {
-            Later(milliseconds: 980) { LinksChapter(key: "\(run.id) \(story.stretches.count)", stretches: story.stretches, ride: ride, reading: reading) }
         }
     }
 

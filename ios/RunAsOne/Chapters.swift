@@ -4,13 +4,17 @@ import SwiftUI
 /// Le pagine di analisi si leggono a capitoli: prima la risposta, poi le prove. Il menu in alto dice dove si è.
 struct Chapter: Identifiable, Hashable { let id, title: String }
 
+/// Ancora interna di un capitolo: porta il titolo sotto la barra e il menu.
+struct ChapterAnchor: Hashable { let id: String }
+
 @Observable
 final class Reading {
-    /// Capitoli il cui titolo è già passato sotto il menu.
-    private(set) var passed: Set<String> = []
-    func mark(_ id: String, _ on: Bool) {
-        if on, !passed.contains(id) { passed.insert(id) } else if !on, passed.contains(id) { passed.remove(id) }
-    }
+    /// Con i capitoli fuori schermo non montati, conta solo quello sotto il menu.
+    var current: String?
+    /// Capitolo richiesto ma non ancora montato: il salto si completa quando compare.
+    var pending: String?
+    /// Capitoli già montati almeno una volta: la loro ancora è raggiungibile.
+    var mounted: Set<String> = []
 }
 
 struct ChapterBar: View {
@@ -19,7 +23,7 @@ struct ChapterBar: View {
     let go: (String) -> Void
 
     var body: some View {
-        let at = chapters.last { reading.passed.contains($0.id) }?.id ?? chapters.first?.id
+        let at = chapters.first { $0.id == reading.current }?.id ?? chapters.first?.id
         ScrollViewReader { bar in
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
@@ -53,12 +57,36 @@ struct Chaptered<Content: View>: View {
                 content
                 if on, chapters.count > 1, let reading {
                     ChapterBar(chapters: chapters, reading: reading) { id in
-                        withAnimation(still ? nil : .easeInOut(duration: 0.45)) { page.scrollTo(id, anchor: .top) }
+                        jump(to: id, with: page)
                     }
                     .transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: on)
+            .onChange(of: reading?.mounted) {
+                guard let reading, let id = reading.pending, reading.mounted.contains(id) else { return }
+                reading.pending = nil
+                withAnimation(still ? nil : .easeInOut(duration: 0.2)) {
+                    page.scrollTo(ChapterAnchor(id: id), anchor: .top)
+                }
+            }
+        }
+    }
+
+    /// Un capitolo già montato ha la sua ancora. Uno mai disegnato si raggiunge con l'ID della riga;
+    /// il salto verso l'ancora si completa appena `ChapterBox` compare.
+    private func jump(to id: String, with page: ScrollViewProxy) {
+        guard let reading else { return }
+        if reading.mounted.contains(id) {
+            reading.pending = nil
+            withAnimation(still ? nil : .easeInOut(duration: 0.45)) {
+                page.scrollTo(ChapterAnchor(id: id), anchor: .top)
+            }
+        } else {
+            reading.pending = id
+            withAnimation(still ? nil : .easeInOut(duration: 0.45)) {
+                page.scrollTo(id, anchor: .top)
+            }
         }
     }
 }
@@ -73,6 +101,24 @@ struct Chip: View {
     }
 }
 
+/// Il menu deve poter raggiungere anche i capitoli che SwiftUI non ha ancora disegnato.
+struct ChapterList<Content: View>: View {
+    let chapters: [Chapter]
+    @ViewBuilder let content: (Chapter) -> Content
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 26) {
+            ForEach(chapters) { chapter in
+                // Lo spazio per barra e menu fa parte della destinazione, non della distanza tra capitoli.
+                content(chapter)
+                    .padding(.top, 182)
+                    .id(chapter.id)
+                    .padding(.top, -182)
+            }
+        }
+    }
+}
+
 /// Un capitolo: titolo, una riga che dice cosa ci si legge, poi i riquadri.
 struct ChapterBox<Content: View>: View {
     let chapter: Chapter
@@ -83,17 +129,27 @@ struct ChapterBox<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(chapter.title).font(.display(40)).accessibilityAddTraits(.isHeader)
+                Text(chapter.title).font(.display(40)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("chapter-\(chapter.id)")
                 if let text { Text(text).font(.subheadline).foregroundStyle(Color.muted) }
             }
-            // Saltando qui il titolo deve fermarsi sotto la barra e il menu, non in cima allo schermo
+            // Saltando qui il titolo deve fermarsi sotto la barra e il menu, non in cima allo schermo.
             .overlay(alignment: .top) {
-                Color.clear.frame(height: 1).id(chapter.id).alignmentGuide(.top) { _ in 192 }.allowsHitTesting(false).accessibilityHidden(true)
+                Color.clear.frame(height: 1)
+                    .id(ChapterAnchor(id: chapter.id))
+                    .alignmentGuide(.top) { _ in 192 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < 210 } action: { reading.mark(chapter.id, $0) }
             content
         }
         .padding(.top, 10)
+        .onAppear { reading.mounted.insert(chapter.id) }
+        .onGeometryChange(for: Bool.self) { box in
+            let frame = box.frame(in: .scrollView)
+            return frame.minY <= 200 && frame.maxY + 26 > 200
+        } action: { active in
+            if active { reading.current = chapter.id }
+        }
     }
 }
 

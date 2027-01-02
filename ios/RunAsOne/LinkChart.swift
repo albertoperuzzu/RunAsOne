@@ -183,27 +183,35 @@ struct LinkChart<Item>: View {
                 }
                 .font(.caption).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.7).accessibilityHidden(true)
             }
-            Detail(picked: picked, rows: points.map { p in
-                (p.item, name(p.item), [x, y].map { "\($0.label): \($0.format($0.id == x.id ? p.x : p.y))" } + (c.flatMap { c in p.c.map { ["\(c.label): \(c.format($0))"] } } ?? []))
-            }, open: open)
+            Detail(picked: picked, points: points, name: name, x: x, y: y, color: c, open: open)
         }
     }
 
-    /// Cosa c'è nel punto toccato.
+    /// Si formattano data e misure solo per il punto toccato.
     private struct Detail: View {
         let picked: Picked
-        let rows: [(item: Item, name: String, lines: [String])]
+        let points: [Plotted]
+        let name: (Item) -> String
+        let x, y: Measure<Item>
+        let color: Measure<Item>?
         let open: ((Item) -> Void)?
+
+        private func values(_ point: Plotted) -> String {
+            var lines = ["\(x.label): \(x.format(point.x))", "\(y.label): \(y.format(point.y))"]
+            if let color, let value = point.c { lines.append("\(color.label): \(color.format(value))") }
+            return lines.joined(separator: ", ")
+        }
+
         var body: some View {
-            if let i = picked.index, rows.indices.contains(i) {
-                let row = rows[i]
+            if let i = picked.index, points.indices.contains(i) {
+                let point = points[i]
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.name).font(.subheadline.weight(.semibold))
-                        Text(row.lines.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
+                        Text(name(point.item)).font(.subheadline.weight(.semibold))
+                        Text(values(point)).font(.footnote).foregroundStyle(Color.muted)
                     }
                     Spacer(minLength: 0)
-                    if let open { Button("Apri") { open(row.item) }.font(.subheadline.bold()).foregroundStyle(Color.hotText).frame(minWidth: 44, minHeight: 44) }
+                    if let open { Button("Apri") { open(point.item) }.font(.subheadline.bold()).foregroundStyle(Color.hotText).frame(minWidth: 44, minHeight: 44) }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8).background(Color.paper, in: .rect(cornerRadius: 16))
             } else {

@@ -18,7 +18,7 @@ struct TrendScreen: View {
     private struct Want: Equatable { let period: Period; let sport: Sport; let runs: Int; let first: Run? }
 
     var body: some View {
-        let sports = Sport.available(engine.runs ?? []), sport = sport.flatMap { sports.contains($0) ? $0 : nil } ?? sports.first ?? .running
+        let sports = engine.log?.sports ?? [], sport = sport.flatMap { sports.contains($0) ? $0 : nil } ?? sports.first ?? .running
         ScenePage(title: "Analisi", light: lightFor(Date()), ids: Array(club.squad().prefix(3)), chapters: chapters, reading: reading) {
             await engine.sync()
         } head: {
@@ -31,13 +31,16 @@ struct TrendScreen: View {
                         if data.runs.isEmpty {
                             Empty(title: "Niente qui", text: "In questo periodo non ci sono uscite. Scegline uno più lungo per ritrovare le tue corse.")
                         } else {
-                            Group {
-                                summary(data)
-                                training(data)
-                                rhythm(data)
-                                links(data)
-                                records(data)
-                                ArchiveBox(data: data, chapter: Self.all, reading: reading)
+                            ChapterList(chapters: chapters) { chapter in
+                                switch chapter {
+                                case Self.sum: summary(data)
+                                case Self.training: training(data)
+                                case Self.rate: rhythm(data)
+                                case Self.links: links(data)
+                                case Self.best: records(data)
+                                case Self.all: ArchiveBox(data: data, chapter: chapter, reading: reading)
+                                default: EmptyView()
+                                }
                             }
                             .transition(.opacity)
                         }
@@ -424,8 +427,8 @@ private struct ArchiveBox: View {
 
     var body: some View {
         let orders = Order.allCases.filter { order in data.runs.contains { order.value($0) != nil } }
-        // I valori mancanti stanno in fondo
-        let rows = data.runs.sorted { (order.value($0) ?? -1) > (order.value($1) ?? -1) }
+        // Per data sono già in ordine inverso. Per le altre misure i valori mancanti vanno in fondo.
+        let rows = order == .date ? Array(data.runs.reversed()) : data.runs.sorted { (order.value($0) ?? -1) > (order.value($1) ?? -1) }
         ChapterBox(chapter: chapter, text: "\(outings(rows.count)) nel periodo scelto", reading: reading) {
             HStack {
                 Text("In ordine di").font(.subheadline).foregroundStyle(Color.muted)

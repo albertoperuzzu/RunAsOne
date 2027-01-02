@@ -77,6 +77,7 @@ struct RunLog {
     /// Dalla più recente.
     let runs: [Run]
     let months: [Month]
+    let sports: [Sport]
     /// Battito più alto mai registrato.
     let topHeart: Double
     /// Corse a piedi per giorno, "2027-01-02".
@@ -86,6 +87,7 @@ struct RunLog {
 
     init(_ found: [Run]) {
         runs = found.sorted { $0.date > $1.date }
+        sports = Sport.available(found)
         var months: [Month] = [], days: [String: [Run]] = [:], weeks: [String: Double] = [:]
         for run in runs {
             let id = String(run.date.prefix(7))

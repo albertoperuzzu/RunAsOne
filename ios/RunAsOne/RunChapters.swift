@@ -24,21 +24,6 @@ extension Chapter {
     }
 }
 
-/// Quello che sta sotto la piega arriva un attimo dopo: aprire la pagina non deve mai scattare.
-struct Later<Content: View>: View {
-    let milliseconds: Int
-    @ViewBuilder let content: Content
-    @State private var ready = false
-    var body: some View {
-        if ready { content } else {
-            Color.clear.frame(height: 600).task {
-                try? await Task.sleep(for: .milliseconds(milliseconds))
-                ready = true
-            }
-        }
-    }
-}
-
 func stretchName(_ from: Double, _ to: Double) -> String { "dal km \(Format.km(from / 1000)) al \(Format.km(to / 1000))" }
 
 // MARK: - Passo
