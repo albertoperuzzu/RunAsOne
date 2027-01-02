@@ -32,7 +32,8 @@ router = APIRouter(dependencies=[Depends(require_admin)], include_in_schema=Fals
 @router.get("/overview")
 def overview(db: Session = Depends(get_session)):
     users = db.exec(
-        select(User.id, User.name, User.email, User.profile_img_url, User.garmin_connected).order_by(User.id.desc())
+        select(User.id, User.name, User.email, User.profile_img_url, User.garmin_connected, User.last_seen_at)
+        .order_by(User.id.desc())
     ).all()
     teams = db.exec(select(Team.id, Team.name, Team.image_url).order_by(Team.name)).all()
     links = db.exec(select(UserTeamLink.user_id, UserTeamLink.team_id, UserTeamLink.role)).all()
@@ -82,6 +83,7 @@ def overview(db: Session = Depends(get_session)):
                 "apple": u.id in apple,
                 "activities": activities[u.id],
                 "last_activity": last_activity.get(u.id),
+                "last_seen": f"{u.last_seen_at.isoformat()}Z" if u.last_seen_at else None,
                 "teams": user_teams[u.id],
             }
             for u in users

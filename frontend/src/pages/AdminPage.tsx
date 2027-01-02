@@ -8,7 +8,7 @@ import NotFoundPage from "./NotFoundPage";
 type AdminUser = {
   id: number; name: string; email: string; profile_img_url: string | null;
   garmin: boolean; strava: boolean; ultrahuman: boolean; apple: boolean;
-  activities: number; last_activity: string | null;
+  activities: number; last_activity: string | null; last_seen: string | null;
   teams: { id: number; name: string; role: string }[];
 };
 type AdminTeam = {
@@ -21,6 +21,7 @@ type Section = "users" | "teams";
 
 const SOURCES = [["garmin", "Garmin"], ["strava", "Strava"], ["ultrahuman", "Ultrahuman"], ["apple", "Apple Salute"]] as const;
 const fullDate = (iso: string) => day(iso).toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" });
+const dateTime = (iso: string) => new Date(iso).toLocaleString("it-IT", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 function UserCard({ user: u }: { user: AdminUser }) {
   const linked = SOURCES.filter(([key]) => u[key]);
@@ -33,6 +34,7 @@ function UserCard({ user: u }: { user: AdminUser }) {
       <div className="r-chips mt-3">{linked.length ? linked.map(([key, label]) => <span key={key} className="r-chip">{label}</span>) : <span className="r-mut">Nessun servizio collegato</span>}</div>
       <p className="mt-3 break-words">{u.teams.length ? u.teams.map((t) => t.name + (t.role === "admin" ? " (admin)" : "")).join(", ") : "Nessuna squadra"}</p>
       <p className="r-mut mt-1">{u.activities} attività{u.last_activity && `, ultima ${fullDate(u.last_activity)}`}</p>
+      <p className="r-mut">Ultimo accesso: {u.last_seen ? dateTime(u.last_seen) : "non ancora registrato"}</p>
     </article>
   );
 }

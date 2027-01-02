@@ -26,7 +26,8 @@ def client():
     with Session(engine) as db:
         db.add(User(id=1, name="Capo", email=ADMIN_EMAIL, hashed_password="SEGRETO"))
         db.add(User(id=2, name="Bea", email="bea@x.it", hashed_password="SEGRETO", garmin_connected=True,
-                    garmin_session_data="SEGRETO", garmin_mfa_state="SEGRETO"))
+                    garmin_session_data="SEGRETO", garmin_mfa_state="SEGRETO",
+                    last_seen_at=datetime(2027, 1, 2, 9, 30)))
         db.add(User(id=3, name="Finto", email=ADMIN_EMAIL.upper(), hashed_password="SEGRETO"))
         db.add(Team(id=1, name="Lupi"))
         db.commit()
@@ -67,7 +68,8 @@ def test_overview_content(client):
     assert (bea["garmin"], bea["strava"], bea["apple"], bea["ultrahuman"]) == (True, True, True, False)
     assert bea["activities"] == 2 and bea["last_activity"].startswith("2027-01-01")
     assert bea["teams"] == [{"id": 1, "name": "Lupi", "role": "admin"}]
-    assert data["users"][2]["last_activity"] is None
+    assert bea["last_seen"] == "2027-01-02T09:30:00Z"
+    assert data["users"][2]["last_activity"] is None and data["users"][2]["last_seen"] is None
     team = data["teams"][0]
     assert team["members"] == [{"id": 2, "name": "Bea", "email": "bea@x.it", "role": "admin"}]
     assert (team["events"], team["posts"], team["pending_invites"]) == (0, 0, 1)
