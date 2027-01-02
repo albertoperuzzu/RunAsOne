@@ -13,6 +13,11 @@
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
 	<string>RunAsOne legge corse, percorso, battito, passo e potenza per mostrarti l'analisi e inviare le corse ai tuoi team.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>RunAsOneDisplay-Black.ttf</string>
+		<string>RunAsOneDisplay-Bold.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array><string>fetch</string></array>
 </dict>

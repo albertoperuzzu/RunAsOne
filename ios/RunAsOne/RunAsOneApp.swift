@@ -1,5 +1,6 @@
 import BackgroundTasks
 import SwiftUI
+import UserNotifications
 
 @main
 struct RunAsOneApp: App {
@@ -10,11 +11,11 @@ struct RunAsOneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(SyncEngine.shared)
+            RootView().environmentObject(SyncEngine.shared).environmentObject(Club.shared).environmentObject(Router.shared)
         }
         .onChange(of: phase) { _, now in
             switch now {
-            case .active: Task { await SyncEngine.shared.sync() }
+            case .active: Task { await SyncEngine.shared.opened() }
             case .background: Self.scheduleRefresh()
             default: break
             }
@@ -22,7 +23,7 @@ struct RunAsOneApp: App {
         // Rete di sicurezza: se una notifica di Salute si perde, e per tenere viva la sessione.
         .backgroundTask(.appRefresh(Self.refreshTask)) {
             await Self.scheduleRefresh()
-            await SyncEngine.shared.sync()
+            await SyncEngine.shared.refresh()
         }
     }
 
@@ -33,12 +34,18 @@ struct RunAsOneApp: App {
     }
 }
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// iOS riapre l'app in background quando arriva una corsa: gli osservatori di Salute
     /// vanno registrati qui, altrimenti la notifica si perde.
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         SyncEngine.shared.start()
         return true
+    }
+
+    /// Un tocco sull'avviso apre la squadra.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if let team = response.notification.request.content.userInfo["team"] as? Int { await Router.shared.open(.team(team), in: .teams) }
     }
 }

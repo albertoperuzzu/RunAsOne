@@ -27,6 +27,7 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - name: Accesso, consenso e invio sul simulatore
         run: bash ios/ci/prova.sh
+        env: { FOTO: 1 }
       - uses: actions/upload-artifact@v6
         if: always()
         with:

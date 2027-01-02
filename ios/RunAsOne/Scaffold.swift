@@ -1,0 +1,330 @@
+import PhotosUI
+import SwiftUI
+
+/// Lo scheletro di ogni schermata: illustrazione viva in alto, foglio chiaro che ci scorre sopra.
+struct ScenePage<Head: View, Content: View>: View {
+    let title: String
+    var light: Light
+    var ids: [Int]
+    var height: CGFloat = 330
+    var cheers = 0
+    /// Al posto della squadra, un percorso in 3D.
+    var route: Route3D?
+    let refresh: () async -> Void
+    @ViewBuilder let head: Head
+    @ViewBuilder let content: Content
+
+    @State private var scene: RunnerScene?
+    @State private var gone = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    if let route {
+                        RouteView(route: route, hidden: gone).padding(.top, 96).padding(.bottom, 34)
+                            .background(RadialGradient(colors: [Color(hex: 0x2f8287), Color(hex: 0x0e3d42)], center: .init(x: 0.7, y: 0), startRadius: 0, endRadius: 420))
+                    } else if let scene {
+                        RunnerView(scene: scene, hidden: gone)
+                            .visualEffect { [still] view, box in
+                                // L'illustrazione scorre più lenta del foglio, e si allunga quando si tira giù
+                                let y = box.frame(in: .scrollView).minY, height = max(box.size.height, 1)
+                                return view.scaleEffect(y > 0 ? 1 + y / height : 1, anchor: .bottom).offset(y: y < 0 && !still ? -y * 0.38 : 0)
+                            }
+                    }
+                    head.foregroundStyle(.white).padding(.top, 106)
+                }
+                .frame(height: height)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 110 } action: { gone = $0 }
+                Sheet { content }
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .background(Color.paper.ignoresSafeArea())
+        .refreshable { await refresh() }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(gone ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(gone ? .light : .dark, for: .navigationBar)
+        .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).foregroundStyle(Color.ink).opacity(gone ? 1 : 0) } }
+        .onAppear { scene = scene ?? RunnerScene(light: light, ids: ids, foot: 62) }
+        .onChange(of: light) { scene?.setLight(light) }
+        .onChange(of: ids) { scene?.setSquad(ids) }
+        .onChange(of: cheers) { scene?.cheer() }
+    }
+}
+
+struct BigTitle: View {
+    let text: String
+    var size: CGFloat = 62
+    init(_ text: String, size: CGFloat = 62) { self.text = text; self.size = size }
+    var body: some View {
+        Text(text).font(.display(size)).kerning(-0.8).lineSpacing(-10).lineLimit(2).minimumScaleFactor(0.5)
+            .shadow(color: .black.opacity(0.15), radius: 8).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Volto di una persona: la sua foto, oppure il suo personaggio.
+struct Portrait: View {
+    let id: Int
+    var photo: String?
+    var size: CGFloat = 44
+    var body: some View {
+        if let url = Club.shared.file(photo) {
+            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Face(id: id, size: size) }
+                .frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
+        } else {
+            Face(id: id, size: size)
+        }
+    }
+}
+
+struct Crew: View {
+    let ids: [Int]
+    var size: CGFloat = 40
+    var body: some View {
+        HStack(spacing: -11) {
+            ForEach(ids.prefix(5), id: \.self) { Face(id: $0, size: size).overlay(Circle().stroke(.white, lineWidth: 2.5)) }
+            if ids.count > 5 { Text("+\(ids.count - 5)").font(.subheadline.weight(.semibold)).padding(.leading, 20) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct Remote: View {
+    let path: String?
+    var body: some View {
+        Color.clear.overlay {
+            AsyncImage(url: Club.shared.file(path), transaction: Transaction(animation: .easeOut)) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() } else { Color.rule }
+            }
+        }
+        .clipped()
+    }
+}
+
+struct Empty: View {
+    let title, text: String
+    var action: String?
+    var run: () -> Void = {}
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.display(42))
+            Text(text).foregroundStyle(Color.muted)
+            if let action { Button(action: run) { Pill(title: action) }.buttonStyle(Press()).padding(.top, 8) }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// Carica, errore o contenuto: una regola sola per tutte le schermate.
+struct Loaded<Value, Content: View>: View {
+    let value: Value?
+    let error: String?
+    let retry: () async -> Void
+    @ViewBuilder let content: (Value) -> Content
+    var body: some View {
+        if let value { content(value) } else if let error {
+            Empty(title: "Non si carica", text: error, action: "Riprova") { Task { await retry() } }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+        }
+    }
+}
+
+/// Foglio con un modulo: salva, mostra l'errore, si chiude da solo quando va bene.
+struct FormSheet<Fields: View>: View {
+    let title: String
+    var action = "Salva"
+    var ready = true
+    /// Testo del pulsante rosso, se si può eliminare.
+    var delete: String?
+    var remove: () async throws -> Void = {}
+    let save: () async throws -> Void
+    @ViewBuilder let fields: Fields
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var busy = false
+    @State private var error: String?
+    @State private var asking = false
+    @State private var done = 0
+    @State private var failed = 0
+
+    var body: some View {
+        NavigationStack {
+            SwiftUI.Form {
+                if let error { Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.hotText) } }
+                fields
+                if let delete {
+                    Section { Button(delete, role: .destructive) { asking = true } }
+                        .confirmationDialog("\(delete)?", isPresented: $asking, titleVisibility: .visible) {
+                            Button("Elimina", role: .destructive) { run(remove) }
+                        }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else { Button(action) { run(save) }.bold().disabled(!ready) }
+                }
+            }
+        }
+        .tint(.hotText)
+        .interactiveDismissDisabled(busy)
+        .sensoryFeedback(.success, trigger: done)
+        .sensoryFeedback(.error, trigger: failed)
+    }
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        busy = true
+        error = nil
+        Task {
+            do {
+                try await work()
+                done += 1
+                dismiss()
+            } catch {
+                self.error = Club.text(error)
+                failed += 1
+            }
+            busy = false
+        }
+    }
+}
+
+/// Scelta di una foto. Si rimpicciolisce prima dell'invio: il server rifiuta quelle da più di 4 MB.
+struct PhotoField: View {
+    let title: String
+    @Binding var data: Data?
+    var current: String?
+    @State private var item: PhotosPickerItem?
+    @State private var failed = false
+
+    var body: some View {
+        PhotosPicker(selection: $item, matching: .images) {
+            HStack(spacing: 14) {
+                Group {
+                    if let data, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() } else if Club.shared.file(current) != nil {
+                        Remote(path: current)
+                    } else {
+                        Image(systemName: "photo.badge.plus").font(.title3).foregroundStyle(Color.muted)
+                    }
+                }
+                .frame(width: 56, height: 56).background(Color.paper).clipShape(.rect(cornerRadius: 14))
+                VStack(alignment: .leading) {
+                    Text(title).foregroundStyle(Color.ink)
+                    Text(failed ? "Questa foto non si apre, scegline un'altra" : data == nil && current == nil ? "Scegli dal rullino" : "Tocca per cambiarla")
+                        .font(.footnote).foregroundStyle(failed ? Color.hotText : .muted)
+                }
+            }
+        }
+        .onChange(of: item) {
+            guard let item else { return }
+            Task {
+                let small = await shrink(item)
+                failed = small == nil
+                if let small { data = small }
+            }
+        }
+    }
+}
+
+func shrink(_ item: PhotosPickerItem) async -> Data? {
+    guard let raw = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: raw) else { return nil }
+    let scale = min(1, 1800 / max(image.size.width, image.size.height, 1))
+    let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+    let small = await image.byPreparingThumbnail(ofSize: size) ?? image
+    return small.jpegData(compressionQuality: 0.82)
+}
+
+/// Galleria di un'uscita o di un messaggio. `base` è il percorso delle sue foto sul server.
+struct PhotoGrid: View {
+    let photos: [Photo]
+    let base: String
+    let canEdit: Bool
+    let changed: () async -> Void
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var open: Photo?
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !photos.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                    ForEach(photos) { photo in
+                        Button { open = photo } label: { Remote(path: photo.photoUrl).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 16)) }
+                            .buttonStyle(Press()).accessibilityLabel("Apri la foto")
+                    }
+                }
+            }
+            if canEdit {
+                PhotosPicker(selection: $picked, maxSelectionCount: 10, matching: .images) {
+                    Label(busy ? "Carico" : "Aggiungi foto", systemImage: "camera.fill").font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(Color(hex: 0xececf1), in: .capsule).foregroundStyle(Color.ink)
+                }
+                .disabled(busy)
+            }
+            if let error { Text(error).font(.subheadline).foregroundStyle(Color.hotText) }
+        }
+        .onChange(of: picked) { if !picked.isEmpty { add() } }
+        .fullScreenCover(item: $open) { photo in
+            Lightbox(photos: photos, start: photo, remove: canEdit ? { id in
+                do {
+                    try await Club.shared.send("DELETE", "\(base)/\(id)")
+                    open = nil
+                    await changed()
+                } catch { self.error = Club.text(error) }
+            } : nil)
+        }
+    }
+
+    private func add() {
+        let items = picked
+        picked = []
+        busy = true
+        error = nil
+        Task {
+            var failed = 0
+            for item in items {
+                var form = Form()
+                form.add("photo", file: await shrink(item), as: "foto.jpg", type: "image/jpeg")
+                do { try await Club.shared.send("POST", base, .form(form)) } catch { failed += 1 }
+            }
+            await changed()
+            busy = false
+            if failed > 0 { error = failed == 1 ? "Una foto non è stata caricata." : "\(failed) foto non sono state caricate." }
+        }
+    }
+}
+
+private struct Lightbox: View {
+    let photos: [Photo]
+    @State var start: Photo
+    let remove: ((Int) async -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var asking = false
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $start) {
+                ForEach(photos) { photo in
+                    AsyncImage(url: Club.shared.file(photo.photoUrl)) { $0.resizable().scaledToFit() } placeholder: { ProgressView().tint(.white) }.tag(photo)
+                }
+            }
+            .tabViewStyle(.page)
+            .background(.black)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Chiudi") { dismiss() } }
+                if remove != nil { ToolbarItem(placement: .destructiveAction) { Button("Elimina", systemImage: "trash") { asking = true } } }
+            }
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .confirmationDialog("Elimini la foto?", isPresented: $asking, titleVisibility: .visible) {
+                Button("Elimina", role: .destructive) { Task { await remove?(start.id) } }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
