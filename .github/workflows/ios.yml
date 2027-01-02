@@ -1,0 +1,36 @@
+name: App iPhone
+
+on:
+  push:
+    paths: ["ios/**", "app/apple_health.py", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prova:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compila per iPhone, versione da distribuire (senza firma)
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild build -project ios/RunAsOne.xcodeproj -scheme RunAsOne -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath /tmp/release CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning:|\*\*"
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip }
+      - name: Accesso, consenso e invio sul simulatore
+        run: bash ios/ci/prova.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: prova
+          path: |
+            /tmp/runasone-prova/schermate
+            /tmp/runasone-prova/*.log
