@@ -18,7 +18,7 @@ router = APIRouter()
 
 # Strava cambia indirizzo base entro il 1 giugno 2027: basta impostare la variabile.
 API_BASE = os.getenv("STRAVA_API_BASE") or "https://www.strava.com/api/v3"
-SPORT_TYPES = {"Run", "TrailRun", "Hike", "MountainBikeRide"}  # come per Garmin
+SPORT_TYPES = {"Run", "TrailRun", "Hike", "MountainBikeRide"}  # da Garmin arriva anche la bici da strada
 PER_PAGE = 30
 
 

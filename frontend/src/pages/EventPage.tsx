@@ -11,6 +11,7 @@ import { BackButton, Empty, Failure, Loading, Screen } from "../design/ui";
 import { fileUrl, messageOf, useApi, useLoad } from "../lib/api";
 import { day, dayName, hour, km, lightFor, metres } from "../lib/format";
 import { useMe, useTeams } from "../lib/me";
+import { sportOf } from "../lib/sport";
 import type { PathData, Team, TeamEvent } from "../lib/types";
 
 export default function EventPage() {
@@ -58,9 +59,9 @@ export default function EventPage() {
     <>
       <Screen
         height="max(396px, calc(57svh + 34px))"
-        art={<RunnerScene lights={[light]} ids={ids} zoom={innerHeight < 720 ? 1.03 : 1.07} />}
+        art={<RunnerScene lights={[light]} ids={ids} sport={sportOf(event?.event_type)} zoom={innerHeight < 720 ? 1.03 : 1.07} />}
         bar={<><BackButton to={`/teams/${id}`} />{mine && !over && <><button className="r-glass" aria-label="Modifica" onClick={() => setEditing(true)}><Pencil /></button><button className="r-glass" aria-label="Elimina" onClick={remove}><Trash2 /></button></>}</>}
-        head={event && <div className="r-head"><span className="r-when">{dayName(day(event.date))}, ore {hour(event.hour)}</span><h1 className="r-title xl mt-1.5">{event.name}</h1><p>{team.data?.name}{over ? ", già corsa" : ""}</p></div>}
+        head={event && <div className="r-head"><span className="r-when">{dayName(day(event.date))}, ore {hour(event.hour)}</span><h1 className="r-title xl mt-1.5">{event.name}</h1><p>{team.data?.name}{over ? ", già fatta" : ""}</p></div>}
       >
         {error ? <Failure text={error} retry={reload} /> : !event ? (next.data && past.data ? <Empty title="Non c'è più" text="Questa uscita è stata eliminata." /> : <Loading />) : (
           <>

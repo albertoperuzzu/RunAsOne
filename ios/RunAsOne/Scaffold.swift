@@ -7,6 +7,7 @@ struct ScenePage<Head: View, Content: View>: View {
     let title: String
     var light: Light
     var ids: [Int]
+    var sport = SceneSport.run
     var height: CGFloat = 360
     var cheers = 0
     /// Al posto della squadra, un percorso in 3D.
@@ -44,7 +45,7 @@ struct ScenePage<Head: View, Content: View>: View {
                         RouteView(route: route, hidden: gone).padding(.top, 96).padding(.bottom, 34)
                             .background(RadialGradient(colors: [Color(hex: 0x2f8287), Color(hex: 0x0e3d42)], center: .init(x: 0.7, y: 0), startRadius: 0, endRadius: 420))
                     } else if let scene {
-                        RunnerView(scene: scene, hidden: gone)
+                        RunnerView(scene: scene, hidden: gone, sport: sport)
                             .visualEffect { [still] view, box in
                                 // L'illustrazione scorre più lenta del foglio, e si allunga quando si tira giù
                                 let y = box.frame(in: .scrollView).minY, height = max(box.size.height, 1)

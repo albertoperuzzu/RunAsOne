@@ -13,7 +13,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app import activity_streams
 from app.activity_streams import StreamsUnavailable, normalize_streams, parse_garmin_details, save_streams
-from app.analysis import category, compute_best_efforts, compute_splits, router
+from app.analysis import category, compute_best_efforts, compute_splits, router, summarize
 from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.models import Activity, User
@@ -99,6 +99,12 @@ def test_garmin_parser_uses_descriptors():
 def test_garmin_parser_rejects_wrong_units():
     with pytest.raises(StreamsUnavailable):
         parse_garmin_details(GARMIN, 100)
+
+
+def test_summary_keeps_the_source_type():
+    act = Activity(id=1, name="Giro", user_id=1, activity_type="mountain_biking", distance=1000, date=datetime(2027, 1, 1))
+    found = summarize(act)
+    assert (found["category"], found["activity_type"]) == ("ride", "mountain_biking")  # la MTB si riconosce solo dal tipo
 
 
 def test_category_across_sources():

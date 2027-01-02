@@ -33,6 +33,8 @@ struct Pen {
     mutating func scale(_ s: Double) { ctx.scaleBy(x: s, y: s) }
     mutating func rotate(_ radians: Double) { ctx.rotate(by: .radians(radians)) }
     mutating func clip() { ctx.clip(to: path) }
+    mutating func clip(_ path: Path) { ctx.clip(to: path) }
+    mutating func concat(_ matrix: CGAffineTransform) { ctx.concatenate(matrix) }
 
     mutating func begin() { path = Path() }
     mutating func move(_ x: Double, _ y: Double) { path.move(to: CGPoint(x: x, y: y)) }
@@ -56,6 +58,9 @@ struct Pen {
         path.addPath(box, transform: CGAffineTransform(translationX: x, y: y).rotated(by: turn))
     }
     mutating func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { path.addRect(CGRect(x: x, y: y, width: w, height: h)) }
+    mutating func round(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double) {
+        path.addRoundedRect(in: CGRect(x: x, y: y, width: w, height: h), cornerSize: CGSize(width: r, height: r))
+    }
     mutating func close() { path.closeSubpath() }
 
     func fill(_ color: RGB, _ alpha: Double = 1) { ctx.fill(path, with: .color(Color(color, alpha))) }
@@ -63,6 +68,27 @@ struct Pen {
     func fill(_ path: Path, _ shading: GraphicsContext.Shading) { ctx.fill(path, with: shading) }
     func stroke(_ color: RGB, _ alpha: Double = 1, width: Double) {
         ctx.stroke(path, with: .color(Color(color, alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+    func stroke(_ path: Path, _ color: RGB, _ alpha: Double = 1, width: Double) {
+        ctx.stroke(path, with: .color(Color(color, alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+    func dashes(_ color: RGB, width: Double, _ dash: [CGFloat], phase: Double) {
+        ctx.stroke(path, with: .color(Color(color)), style: StrokeStyle(lineWidth: width, lineCap: .butt, dash: dash, dashPhase: phase))
+    }
+    /// Linea spezzata con le estremità tonde.
+    func trace(_ points: [CGPoint], _ width: Double, _ color: RGB, _ alpha: Double = 1) {
+        var path = Path()
+        path.addLines(points)
+        stroke(path, color, alpha, width: width)
+    }
+    func poly(_ points: [CGPoint], _ color: RGB, _ alpha: Double = 1) {
+        var path = Path()
+        path.addLines(points)
+        path.closeSubpath()
+        ctx.fill(path, with: .color(Color(color, alpha)))
+    }
+    func disc(_ x: Double, _ y: Double, _ r: Double, _ color: RGB) {
+        ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(Color(color)))
     }
     func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: RGB, _ alpha: Double = 1) {
         ctx.fill(Path(CGRect(x: x, y: y, width: w, height: h)), with: .color(Color(color, alpha)))

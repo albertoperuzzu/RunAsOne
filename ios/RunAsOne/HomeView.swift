@@ -16,6 +16,13 @@ struct HomeView: View {
     private var events: [Event] { Array((club.calendar ?? []).filter { $0.start > Date(timeIntervalSinceNow: -7200) }.sorted { $0.start < $1.start }.prefix(6)) }
     private var shown: Event? { events.first { $0.id == at } ?? events.first }
 
+    /// Paesaggio e personaggi seguono l'ultima attività. Finché lo storico si legge vale quella dell'altra volta.
+    private var sport: SceneSport {
+        if let log = engine.log { return log.runs.first?.scene ?? .run }
+        return UserDefaults.standard.string(forKey: sportKey).flatMap(SceneSport.init(rawValue:)) ?? .run
+    }
+    private var sportKey: String { "sport.\(engine.profile?.userId ?? 0)" }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -50,6 +57,7 @@ struct HomeView: View {
             dress()
         }
         .onChange(of: shown) { dress() }
+        .onChange(of: sport, initial: true) { UserDefaults.standard.set(sport.rawValue, forKey: sportKey) }
         .onChange(of: club.teams) { dress() }
         .onChange(of: engine.lastSync) { dress() }
     }
@@ -65,7 +73,7 @@ struct HomeView: View {
     private var hero: some View {
         ZStack(alignment: .topLeading) {
             if let scene {
-                RunnerView(scene: scene, hidden: heroGone)
+                RunnerView(scene: scene, hidden: heroGone, sport: sport)
                     .visualEffect { [still] view, box in
                         // L'illustrazione scorre più lenta del foglio, e si allunga quando si tira giù
                         let y = box.frame(in: .scrollView).minY, height = max(box.size.height, 1)
@@ -157,7 +165,7 @@ struct HomeView: View {
     @ViewBuilder private func content(_ log: RunLog) -> some View {
         WeekView(log: log) { router.push($0) }
         if let last = log.runs.first {
-            NavigationLink(value: last) { RunRow(run: last, dark: true, caption: "Ultima corsa, \(Dates.name(last.day).lowercased())") }
+            NavigationLink(value: last) { RunRow(run: last, dark: true, caption: "\(last.scene.last), \(Dates.name(last.day).lowercased())") }
                 .buttonStyle(Press())
         }
         TrendView(log: log)

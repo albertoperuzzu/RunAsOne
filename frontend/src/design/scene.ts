@@ -262,7 +262,8 @@ function head(g: G, look: Look, tone: Tone, swing = 0) {
   g.lineWidth = 0.7;
   g.lineCap = "round";
   g.beginPath();
-  g.arc(4, 3.3, 1.9, 0.25, 1.5);
+  g.moveTo(3.3, 3.5);
+  g.quadraticCurveTo(4.7, 5.1, 6.5, 3.5); // bocca chiusa, angoli appena all'insù
   g.stroke();
   g.fillStyle = hair;
   g.beginPath();
@@ -294,21 +295,236 @@ function head(g: G, look: Look, tone: Tone, swing = 0) {
   g.fill();
 }
 
-function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0) {
+// ── Sport: cosa cambia nel mondo e nel personaggio ──
+export type Sport = "run" | "trail" | "ride" | "mtb" | "hike";
+// speed: px/s del terreno; cad: cicli/s; amp: ondulazione; tilt: pendenza (+ sale); gap: distanza tra le persone
+const WORLD: Record<Sport, { speed: number; cad: number; amp: number; tilt: number; gap: number }> = {
+  run: { speed: 150, cad: 1.42, amp: 0, tilt: 0, gap: 68 },
+  trail: { speed: 135, cad: 1.36, amp: 6, tilt: 0.12, gap: 70 },
+  ride: { speed: 330, cad: 1.35, amp: 0, tilt: 0, gap: 92 },
+  mtb: { speed: 235, cad: 1.05, amp: 7, tilt: -0.05, gap: 112 },
+  hike: { speed: 78, cad: 0.82, amp: 4, tilt: 0.06, gap: 76 },
+};
+const LIP = 1300, RAMP = 74, KICK = 17; // salti MTB: distanza, lunghezza e altezza della rampa
+
+/** I colori del luogo, sotto la stessa luce della scena. */
+function place(pal: Palette, sport: Sport): Palette {
+  if (sport === "run") return pal;
+  const lit = (h: string) => mix(mix(hex(h), pal.tint, pal.warm * 0.55), pal.ground, pal.night * 0.72);
+  const to = (k: "m1" | "m2" | "m3" | "hill" | "tree" | "road" | "ground", h: string, q: number) => mix(pal[k], lit(h), q);
+  if (sport === "ride")
+    return { ...pal, m2: to("m2", "#8fa96a", 0.45), m3: to("m3", "#a9a84e", 0.6), hill: to("hill", "#d9a441", 0.72), road: to("road", "#6d7182", 0.85), ground: to("ground", "#3a3a22", 0.4) };
+  if (sport === "trail")
+    return { ...pal, m1: to("m1", "#8fa3bd", 0.5), m2: to("m2", "#6d829c", 0.5), m3: to("m3", "#56737a", 0.5), hill: to("hill", "#4d6b55", 0.5), road: to("road", "#b3a894", 0.75) };
+  if (sport === "mtb")
+    return { ...pal, m2: to("m2", "#5d9a78", 0.5), m3: to("m3", "#2f7350", 0.65), hill: to("hill", "#1d5638", 0.7), tree: to("tree", "#123d29", 0.7), road: to("road", "#a8612f", 0.8), ground: to("ground", "#2c1d14", 0.6) };
+  return { ...pal, m1: to("m1", "#d9a58c", 0.65), m2: to("m2", "#7fa07c", 0.5), m3: to("m3", "#6fa356", 0.6), hill: to("hill", "#7db04f", 0.7), road: to("road", "#cdb083", 0.7), ground: to("ground", "#1f4426", 0.5) };
+}
+
+const THIGH_W = [[0, 24], [0.15, 15], [0.35, -5], [0.5, -20], [0.62, -11], [0.75, 15], [0.88, 29]];
+const KNEE_W = [[0, 5], [0.15, 15], [0.35, 6], [0.5, 22], [0.62, 54], [0.75, 58], [0.88, 20]];
+const FOOT_W = [[0, 18], [0.15, 0], [0.35, 0], [0.5, -36], [0.62, -58], [0.75, -22], [0.88, 12]];
+
+/** Articolazione in mezzo a due punti (ginocchio o gomito). side: da che parte piega. */
+function joint(a: P2, b: P2, l1: number, l2: number, side: number): P2 {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.min(Math.hypot(dx, dy), l1 + l2 - 0.05);
+  const k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k)), n = Math.hypot(dx, dy);
+  return [a[0] + (dx * k + dy * h * side) / n, a[1] + (dy * k - dx * h * side) / n];
+}
+const line = (g: G, pts: P2[], w: number, c: string) => {
+  g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = "round";
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+};
+const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+const poly = (g: G, pts: P2[], c: string) => { g.fillStyle = c; g.beginPath(); pts.forEach((p) => g.lineTo(p[0], p[1])); g.closePath(); g.fill(); };
+
+function helmet(g: G, c: RGB, tone: Tone, visor: boolean) {
+  const main = css(tone(c)), dark = css(tone(mix(c, [20, 20, 40], 0.55)));
+  line(g, [[-2, -2], [0.5, 7]], 0.9, css(tone([30, 30, 40])));
+  g.fillStyle = main;
+  g.beginPath();
+  g.moveTo(-9.4, -1.6);
+  g.bezierCurveTo(-11, -12.5, 3, -15, 8, -5.6);
+  g.quadraticCurveTo(0, -4.4, -9.4, -1.6);
+  g.fill();
+  for (const [a, b, l] of [[-6.4, -7, 4.4], [-1.6, -9, 5], [3, -8.4, 3.2]]) line(g, [[a, b], [a + l, b - 0.6 + l * 0.18]], 1.5, dark);
+  if (visor) poly(g, [[3.5, -8.6], [13.6, -7.4], [13, -5.9], [6, -5]], dark);
+}
+
+/** Bici e ciclista. wheel: angolo ruote; ph: giro di pedali. */
+function rider(g: G, look: Look, ph: number, wheel: number, pal: Palette, mtb: boolean, air: number) {
+  const tone: Tone = (c) => mix(c, pal.tint, pal.warm), far: Tone = (c) => tone(mix(c, pal.ground, 0.32));
+  const wr = mtb ? 20 : 19.5, rear: P2 = [-26, -wr], front: P2 = [mtb ? 30 : 27, -wr], bb: P2 = [-3, -17];
+  const up = mtb ? 5 * air : 0; // in volo ci si alza dalla sella
+  const hip: P2 = [-12 - up, -53.5 - up * 1.3 + Math.sin(ph * 4 * Math.PI) * 0.5];
+  const lean = (mtb ? 33 : 43) + Math.sin(ph * 4 * Math.PI) * 0.8, sh = step(hip, -28, -lean), grip: P2 = mtb ? [21.5, -60] : [25, -56.5];
+  const ink = css(tone([28, 28, 38])), steel = css(tone([196, 200, 210])), frame = css(tone(look.shoe)), skin = (c: Tone) => css(c(look.skin));
+  const foot = (p: number): P2 => [bb[0] + Math.cos(p * 2 * Math.PI) * 10, bb[1] + Math.sin(p * 2 * Math.PI) * 10];
+  const leg = (p: number, c: Tone) => {
+    const pd = foot(p), an: P2 = [pd[0] - 3.6, pd[1] - 5], kn = joint(hip, an, 23.5, 23, 1);
+    const calf = css(look.long ? c(look.short) : c(look.skin));
+    limb(g, kn, an, 4, 2.5, calf);
+    limb(g, hip, kn, 6.6, 4.1, calf);
+    limb(g, an, [an[0] + (kn[0] - an[0]) * 0.17, an[1] + (kn[1] - an[1]) * 0.17], 2.6, 2.7, css(c([245, 245, 245])));
+    if (!look.long) limb(g, hip, [hip[0] + (kn[0] - hip[0]) * 0.6, hip[1] + (kn[1] - hip[1]) * 0.6], 7.2, mtb ? 6.5 : 5.6, css(c(look.short)));
+    limb(g, [an[0] - 0.6, an[1] + 1.6], [pd[0] + 4.4, pd[1] - 1.4], 2.9, 1.9, css(c(mix(look.shoe, [255, 255, 255], 0.5))));
+  };
+  const arm = (c: Tone) => {
+    const s0: P2 = [sh[0] + 0.6, sh[1] + 2.4], el = joint(s0, grip, 14, 12.5, -1);
+    limb(g, el, grip, 2.7, 2.1, skin(c));
+    limb(g, s0, el, 3.3, 2.7, skin(c));
+    limb(g, s0, [s0[0] + (el[0] - s0[0]) * 0.47, s0[1] + (el[1] - s0[1]) * 0.47], 4.1, 3.9, css(c(look.top)));
+    disc(g, grip[0], grip[1], 2.8, css(c([30, 30, 40])));
+  };
+  arm(far);
+  line(g, [bb, foot(ph + 0.5)], 2, ink);
+  leg(ph + 0.5, far);
+  for (const w of [rear, front]) {
+    for (let i = 0; i < 7; i++) {
+      const a = wheel + (i * Math.PI) / 7;
+      line(g, [[w[0] - Math.cos(a) * wr, w[1] - Math.sin(a) * wr], [w[0] + Math.cos(a) * wr, w[1] + Math.sin(a) * wr]], 0.5, css(tone([200, 205, 215]), 0.7));
+    }
+    const tyre = mtb ? 4.6 : 2.3;
+    g.strokeStyle = ink; g.lineWidth = tyre;
+    g.beginPath(); g.arc(w[0], w[1], wr - tyre / 2, 0, 7); g.stroke();
+    if (mtb) {
+      g.lineWidth = 1.6; g.setLineDash([2.2, 2.4]); g.lineDashOffset = -wheel * wr; g.lineCap = "butt";
+      g.beginPath(); g.arc(w[0], w[1], wr, 0, 7); g.stroke(); g.setLineDash([]);
+    }
+    g.strokeStyle = steel; g.lineWidth = 1;
+    g.beginPath(); g.arc(w[0], w[1], wr - tyre - 0.6, 0, 7); g.stroke();
+    disc(g, w[0], w[1], 2.2, steel);
+  }
+  const seat: P2 = [-10.5, mtb ? -40 : -44], headT: P2 = [mtb ? 17.5 : 18, -52], headB: P2 = [mtb ? 20 : 19.5, -43];
+  const fw = mtb ? 3.6 : 3;
+  line(g, [rear, bb], 1.9, frame); line(g, [rear, seat], 1.7, frame);
+  line(g, [headB, front], mtb ? 3.6 : 2.2, mtb ? ink : frame);
+  if (mtb) line(g, [headB, [headB[0] + 4.6, headB[1] + 9]], 2.6, steel);
+  line(g, [seat, bb, headB, headT, seat], fw, frame);
+  line(g, [seat, [-12, -47.5]], 2, steel);
+  limb(g, [-17.5, -48.3], [-6.5, -47.6], 1.9, 1.2, ink);
+  if (mtb) line(g, [headT, [18.5, -57], [22, -60]], 2.2, ink);
+  else line(g, [headT, [18, -56], [24, -57.2], [27.4, -54], [26, -48.5], [22.4, -47.6]], 2, ink);
+  disc(g, bb[0], bb[1], 4.6, ink); disc(g, bb[0], bb[1], 2, steel);
+  line(g, [bb, foot(ph)], 2.4, steel);
+  leg(ph, tone);
+  const hd = step(sh, -13.5, -lean * 0.62);
+  limb(g, step(sh, -4, -lean * 0.8), hd, 3, 3, css(far(look.skin)));
+  g.save(); // stesso busto della corsa, inclinato sul manubrio
+  g.translate(hip[0], hip[1]); g.rotate(lean * R);
+  g.fillStyle = css(tone(look.top));
+  g.beginPath(); g.moveTo(-6.8, -1.5); g.quadraticCurveTo(-8.6, -16, -6.4, -29.5); g.quadraticCurveTo(-2, -33.6, 3.8, -31); g.quadraticCurveTo(8.2, -21, 6.6, -0.6); g.closePath(); g.fill();
+  g.clip();
+  g.fillStyle = css(tone(mix(look.top, pal.ground, 0.3)), 0.5);
+  g.beginPath(); g.ellipse(7.5, -12, 4.6, 18, 0.1, 0, 7); g.fill();
+  g.restore();
+  g.save();
+  g.translate(hd[0], hd[1]); g.rotate((mtb ? 2 : 6) * R);
+  head(g, look.style === "cap" || look.style === "bun" || look.style === "ricci" ? { ...look, style: "corti" } : look, tone, Math.sin(ph * 4 * Math.PI) * 1.4);
+  helmet(g, mix(look.top, [255, 255, 255], 0.25), tone, mtb);
+  g.restore();
+  arm(tone);
+  return { lamp: [grip[0] + 3, grip[1]] };
+}
+
+function conifer(g: G, x: number, y: number, h: number, c: string, trunk = c) {
+  g.fillStyle = trunk; g.fillRect(x - h * 0.03, y - h * 0.2, h * 0.06, h * 0.28);
+  g.fillStyle = c; g.beginPath();
+  for (const [b, t, w] of [[0.1, 0.56, 0.25], [0.34, 0.78, 0.2], [0.58, 1, 0.14]]) {
+    g.moveTo(x, y - h * t); g.quadraticCurveTo(x + w * h * 0.4, y - h * (b + 0.1), x + w * h, y - h * b);
+    g.quadraticCurveTo(x, y - h * (b - 0.05), x - w * h, y - h * b); g.quadraticCurveTo(x - w * h * 0.4, y - h * (b + 0.1), x, y - h * t);
+  }
+  g.fill();
+}
+function rock(g: G, x: number, y: number, s: number, c: RGB, light: RGB) {
+  poly(g, [[x - 15 * s, y], [x - 11 * s, y - 9 * s], [x - 2 * s, y - 14 * s], [x + 9 * s, y - 10 * s], [x + 15 * s, y]], css(c));
+  poly(g, [[x - 2 * s, y - 14 * s], [x + 9 * s, y - 10 * s], [x + 4 * s, y - 6 * s], [x - 5 * s, y - 8 * s]], css(light));
+}
+
+/** Elementi sullo sfondo vicino, al posto di cipressi e campanili della corsa. */
+function farProp(g: G, sport: Sport, x: number, y: number, r: number, pal: Palette) {
+  const k = hash(r + 40), s = 0.8 + hash(r) * 0.5, t = css(pal.tree), stone = mix(pal.road, pal.m2, 0.4);
+  const lit = css(mix(pal.tree, [255, 205, 110], pal.night * 0.95 + (pal.warm > 0.2 && pal.night < 0.5 ? 0.5 : 0)));
+  if (sport === "trail") {
+    if (k < 0.45) conifer(g, x, y, 46 * s, t);
+    else rock(g, x, y + 5, 1.1 * s + 0.3, mix(stone, pal.ground, 0.25), mix(stone, pal.sun, 0.35));
+  } else if (sport === "mtb") {
+    conifer(g, x, y, (70 + 40 * k) * s, t);
+    conifer(g, x + 26, y + 3, (48 + 34 * hash(r + 8)) * s, css(mix(pal.tree, pal.hill, 0.45)));
+  } else if (sport === "hike") {
+    const wood = css(mix(hex("#7a4a2c"), pal.ground, 0.15 + pal.night * 0.6));
+    if (k < 0.4) conifer(g, x, y, 52 * s, t);
+    else if (k < 0.72 && r % 6 === 0) { // rifugio con bandiera
+      g.fillStyle = css(mix(hex("#efe6d6"), pal.ground, 0.06 + pal.night * 0.66)); g.fillRect(x - 24, y - 13, 48, 20);
+      g.fillStyle = wood; g.fillRect(x - 24, y - 27, 48, 15);
+      poly(g, [[x - 31, y - 25], [x, y - 44], [x + 31, y - 25]], css(mix(hex("#a33a28"), pal.ground, 0.12 + pal.night * 0.6)));
+      g.fillStyle = lit; for (const a of [-17, -3, 11]) g.fillRect(x + a, y - 23, 6, 7);
+      line(g, [[x + 38, y + 6], [x + 38, y - 44]], 1.4, t);
+      ["#2f9d5a", "#f5f2ea", "#e0402f"].forEach((c, i) => { g.fillStyle = css(mix(hex(c), pal.ground, pal.night * 0.5)); g.fillRect(x + 39 + i * 5, y - 44, 5, 10); });
+    } else if (k < 0.72) { // mucca al pascolo
+      const b = css(mix(hex("#f3ece2"), pal.ground, 0.05 + pal.night * 0.6)), n = css(mix(hex("#6b4130"), pal.ground, pal.night * 0.6));
+      g.fillStyle = b; for (const a of [-8, -5, 5, 8]) g.fillRect(x + a - 1, y - 7, 2, 9);
+      limb(g, [x - 7, y - 11], [x + 7, y - 11], 5, 5, b); disc(g, x - 3, y - 12, 3.4, n); disc(g, x + 6, y - 9, 2.6, n);
+      limb(g, [x + 13, y - 13], [x + 16, y - 8], 2.8, 2, n);
+    } else rock(g, x, y + 4, s, mix(stone, pal.ground, 0.2), mix(stone, pal.sun, 0.4));
+  }
+}
+
+/** A bordo strada, alla velocità del terreno. */
+function roadside(g: G, sport: Sport, x: number, y: number, r: number, pal: Palette) {
+  const k = hash(r + 61), lit = (h: string) => css(mix(mix(hex(h), pal.tint, pal.warm * 0.6), pal.ground, pal.night * 0.6)), stone = mix(pal.road, pal.m2, 0.4);
+  if (sport === "ride") {
+    if (k < 0.55) { // guardrail
+      for (let i = 0; i <= 4; i++) { g.fillStyle = lit("#7d8494"); g.fillRect(x + i * 46 - 2, y - 16, 4, 18); }
+      g.fillStyle = lit("#c9ced8"); g.fillRect(x - 6, y - 19, 196, 9);
+      g.fillStyle = lit("#949cab"); g.fillRect(x - 6, y - 15.5, 196, 2);
+    } else if (k < 0.8) { // pietra chilometrica
+      g.fillStyle = lit("#f4f1ea"); g.beginPath(); g.moveTo(x - 9, y + 2); g.lineTo(x - 9, y - 16); g.arc(x, y - 16, 9, Math.PI, 0); g.lineTo(x + 9, y + 2); g.fill();
+      g.fillStyle = lit("#e0402f"); g.beginPath(); g.arc(x, y - 16, 9, Math.PI, 0); g.fill();
+    } else for (const a of [0, 90]) { g.fillStyle = lit("#f4f1ea"); g.fillRect(x + a - 2.5, y - 24, 5, 26); g.fillStyle = lit("#e0402f"); g.fillRect(x + a - 2.5, y - 20, 5, 5); }
+  } else if (sport === "trail") {
+    if (k < 0.3) { // bandierina del tracciato
+      line(g, [[x, y + 3], [x, y - 30]], 1.6, lit("#f4f1ea")); poly(g, [[x, y - 31], [x + 17, y - 26], [x, y - 20]], lit("#ff4b2b"));
+    } else if (k < 0.5) [[0, 1], [1, 0.75], [-1, 0.52], [0, 0.34]].forEach(([a, s], i) => { // ometto di pietre
+      g.fillStyle = css(mix(stone, i % 2 ? pal.sun : pal.ground, 0.25)); g.beginPath(); g.ellipse(x + a, y - 2 - i * 6.4, 13 * s, 4.2, 0, 0, 7); g.fill();
+    });
+    else rock(g, x, y + 4, 0.8 + k, mix(stone, pal.ground, 0.3), mix(stone, pal.sun, 0.35));
+  } else if (sport === "mtb") {
+    if (k < 0.55) conifer(g, x, y + 2, 120 + 60 * hash(r + 3), css(mix(pal.tree, pal.ground, 0.35)));
+    else if (k < 0.75) { limb(g, [x - 24, y - 5], [x + 24, y - 5], 7, 7, lit("#7a4f30")); disc(g, x + 24, y - 5, 6.6, lit("#d9a871")); disc(g, x + 24, y - 5, 3.4, lit("#b98550")); }
+    else rock(g, x, y + 3, 1, mix(stone, pal.ground, 0.5), mix(stone, pal.hill, 0.3));
+  } else if (sport === "hike") {
+    if (k < 0.3) { // segnavia
+      line(g, [[x, y + 4], [x, y - 50]], 4, lit("#7a4a2c"));
+      [[-47, 1], [-34, -1]].forEach(([h, d]) => {
+        poly(g, [[x - 20 * d, y + h], [x + 18 * d, y + h], [x + 26 * d, y + h + 5], [x + 18 * d, y + h + 10], [x - 20 * d, y + h + 10]], lit("#f4f1ea"));
+        g.fillStyle = lit("#d83a2a"); g.fillRect(x - 20 * d - (d < 0 ? 5 : 0), y + h, 5, 10);
+      });
+    } else if (k < 0.65) { // staccionata
+      for (let i = 0; i < 4; i++) line(g, [[x + i * 38, y + 3], [x + i * 38, y - 19]], 4, lit("#8a5a38"));
+      for (const h of [-15, -7]) line(g, [[x - 6, y + h], [x + 120, y + h + 1]], 2.8, lit("#a06f48"));
+    } else { rock(g, x, y + 4, 1.1, mix(stone, pal.ground, 0.2), mix(stone, pal.sun, 0.4)); g.fillStyle = lit("#d83a2a"); g.fillRect(x - 6, y - 5, 9, 2.6); g.fillStyle = lit("#ffffff"); g.fillRect(x - 6, y - 2.4, 9, 2.6); }
+  }
+}
+
+function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0, sport: Sport = "run") {
+  const walk = sport === "hike", T = walk ? THIGH_W : THIGH, N = walk ? KNEE_W : KNEE, F = walk ? FOOT_W : FOOT;
+  if (walk) look = { ...look, long: true, shoe: hex("#8a5230") };
   const tone: Tone = (c) => mix(c, pal.tint, pal.warm);
   const far: Tone = (c) => tone(mix(c, pal.ground, 0.3));
   const q = ((phase % 0.5) + 0.5) % 0.5;
   const lift = q > 0.33 ? Math.sin(((q - 0.33) / 0.17) * Math.PI) * 3.6 : -Math.sin((q / 0.33) * Math.PI) * 1.1;
-  const hip = [0, -(48.5 + lift + jump)];
-  const lean = 9 + Math.sin(phase * 4 * Math.PI) * 1.5;
+  const stand = (p: number) => { const a = key(T, p), f = key(F, p); return 23.5 * Math.cos(a * R) + 23 * Math.cos((a - key(N, p)) * R) + 4.4 + Math.max(0, Math.sin(-f * R) * 9); };
+  const hip = [0, -((walk ? Math.max(stand(phase), stand(phase + 0.5)) : 48.5 + lift) + jump)];
+  const lean = (walk ? 12 : sport === "trail" ? 15 : 9) + Math.sin(phase * 4 * Math.PI) * (walk ? 0.7 : 1.5);
   const sh = step(hip, -28, -lean),
     neck = step(hip, -33, -lean),
     hd = step(hip, -41.5, -lean * 0.9);
 
   const leg = (p: number, c: Tone) => {
-    const th = key(THIGH, p),
+    const th = key(T, p),
       kn = step(hip, 23.5, th),
-      sa = th - key(KNEE, p),
+      sa = th - key(N, p),
       an = step(kn, 23, sa);
     const skin = css(look.long ? c(look.short) : c(look.skin));
     limb(g, kn, an, 4, 2.5, skin);
@@ -318,7 +534,7 @@ function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0) {
     if (!look.long) limb(g, hip, step(hip, 13.5, th), 7.2, 6.5, css(c(look.short)));
     g.save();
     g.translate(an[0], an[1]);
-    g.rotate(-key(FOOT, p) * R);
+    g.rotate(-key(F, p) * R);
     g.fillStyle = css(c(look.shoe));
     g.beginPath();
     g.moveTo(-3.6, -1.6);
@@ -341,9 +557,14 @@ function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0) {
   const arm = (p: number, c: Tone) => {
     // braccio opposto alla gamba dello stesso lato
     const s0 = [sh[0] + 0.4, sh[1] + 2.4],
-      ua = -10 - 40 * Math.cos((p - 0.8) * 2 * Math.PI),
+      ua = walk ? 14 - 20 * Math.cos((p - 0.9) * 2 * Math.PI) : -10 - 40 * Math.cos((p - 0.8) * 2 * Math.PI),
       el = step(s0, 14, ua);
-    const wr = step(el, 12.5, ua + 92 + 16 * Math.cos((p - 0.3) * 2 * Math.PI));
+    const wr = step(el, 12.5, ua + (walk ? 62 : 92 + 16 * Math.cos((p - 0.3) * 2 * Math.PI)));
+    if (walk) { // bastoncino: puntato in appoggio, sollevato quando torna avanti
+      const up = Math.max(0, Math.sin((p - 0.42) * 2 * Math.PI)) * 7, tip = [wr[0] - 13 + up * 0.8, -up - jump];
+      line(g, [[wr[0] + 1, wr[1] - 4], tip], 1.7, css(c([60, 64, 78])));
+      line(g, [[tip[0] - 2.5, tip[1] - 4], [tip[0] + 3.5, tip[1] - 4.5]], 1.5, css(c([255, 75, 43])));
+    }
     limb(g, el, wr, 2.7, 2.1, css(c(look.skin)));
     limb(g, s0, el, 3.3, 2.7, css(c(look.skin)));
     limb(g, s0, step(s0, 6.5, ua), 4.1, 3.9, css(c(look.top)));
@@ -357,6 +578,14 @@ function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0) {
   leg(phase + 0.5, far);
   leg(phase, tone);
   limb(g, neck, hd, 3, 3, css(far(look.skin)));
+  if (walk) { // zaino con materassino
+    g.save(); g.translate(sh[0], sh[1]); g.rotate(lean * R);
+    const bag = mix(look.short, [255, 138, 60], 0.55);
+    g.fillStyle = css(tone(bag)); g.beginPath(); g.roundRect(-22, -6, 18, 31, 7); g.fill();
+    g.fillStyle = css(tone(mix(bag, pal.ground, 0.35))); g.beginPath(); g.roundRect(-24, 9, 11, 13, 4); g.fill();
+    limb(g, [-19, -9], [-8, -9], 4.2, 4.2, css(tone([47, 130, 135])));
+    g.restore();
+  }
   // busto con pettorale
   const w = step(hip, -3, -lean);
   g.fillStyle = css(tone(look.top));
@@ -374,10 +603,30 @@ function runner(g: G, look: Look, phase: number, pal: Palette, jump = 0) {
   g.ellipse(sh[0] - 7.5, sh[1] + 14, 5, 19, 0.16, 0, 7);
   g.fill();
   g.restore();
+  if (walk) line(g, [[sh[0] - 4, sh[1] - 2], [sh[0] + 4.5, sh[1] + 6], [sh[0] + 1, sh[1] + 18]], 2.3, css(tone(mix(look.short, pal.ground, 0.3))));
+  if (sport === "trail") { // gilet idrico con borraccia
+    const v = css(tone([32, 36, 52]));
+    g.save(); g.translate(sh[0], sh[1]); g.rotate(lean * R);
+    g.fillStyle = v; g.beginPath(); g.roundRect(-11.5, -3, 8.5, 19, 4); g.fill();
+    line(g, [[-5, -3], [3, 1], [4, 12], [-6, 14]], 2.6, v);
+    g.fillStyle = css(tone([120, 215, 235])); g.beginPath(); g.roundRect(2, 1.5, 5, 9, 2); g.fill();
+    g.restore();
+  }
   g.save();
   g.translate(hd[0], hd[1]);
   g.rotate(lean * 0.3 * R);
   head(g, look, tone, Math.sin(phase * 4 * Math.PI + 1) * 1.7);
+  if (walk && look.style !== "ricci" && look.style !== "bun") { // cappellino tecnico: visiera curva, retina, fascia riflettente
+    const cap = tone(mix(look.top, [24, 30, 48], 0.72)), hi = css(tone(mix(look.top, [255, 255, 255], 0.2)));
+    g.fillStyle = css(cap); g.beginPath(); g.moveTo(-7.5, -3.2); g.bezierCurveTo(-8.4, -13, 5.2, -13.6, 6.5, -4.7); g.closePath(); g.fill();
+    g.fillStyle = css(mix(cap, [255, 255, 255], 0.2)); g.beginPath(); g.moveTo(-7.5, -3.3); g.bezierCurveTo(-8, -9, -5, -11, -2.4, -11); g.quadraticCurveTo(-3.6, -7, -2.6, -3.9); g.closePath(); g.fill();
+    g.fillStyle = hi; g.beginPath(); g.moveTo(5.4, -6); g.quadraticCurveTo(11, -5.8, 13.2, -2.9); g.quadraticCurveTo(9, -4, 5.6, -3.8); g.closePath(); g.fill();
+    line(g, [[-7.3, -3.7], [6.2, -4.7]], 1.3, hi);
+    poly(g, [[1, -9.4], [3.6, -6.3], [-0.6, -6.3]], "rgba(255,255,255,.9)");
+  } else if (walk) { // fascia tecnica
+    line(g, [[-7.4, -4.6], [-1, -6.3], [6, -5.7]], 3.2, css(tone([47, 130, 135])));
+    line(g, [[-7.2, -4.9], [-1, -6.6], [5.9, -6]], 0.8, css(tone([255, 197, 49])));
+  }
   if (pal.night > 0.5) {
     g.fillStyle = "#20222e";
     g.fillRect(-7, -5.6, 13.4, 1.9);
@@ -409,7 +658,7 @@ export function avatar(canvas: HTMLCanvasElement, id: number) {
   head(g, look, (c) => c, 0.6);
 }
 
-type Runner = { id: number; look: Look; x: number | null; jump: number; foot: number };
+type Runner = { id: number; look: Look; x: number | null; jump: number; foot: number; lip?: number };
 type Dust = { x: number; y: number; vx: number; vy: number; a: number; r: number };
 const prefersCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -429,6 +678,11 @@ export class Scene {
   private spots: { x: number; y: number; s: number }[] = [];
   private dust: Dust[] = [];
   private still = prefersCalm();
+  sport: Sport = "run";
+  private old: HTMLCanvasElement | null = null;
+  private fade = 0;
+  private fadeAt = 0;
+  private peaks: Record<number, { c: HTMLCanvasElement; pal: Palette; sport: Sport; W: number; base: number; d: number; off: number }> = {};
   /** compact: testata bassa, orizzonte e sole più in alto */
   private compact: boolean;
   /** pixel da lasciare sotto la strada */
@@ -462,6 +716,34 @@ export class Scene {
     // Cambiare misura svuota il canvas: si ridisegna subito, o per un fotogramma resta vuoto
     if (!first) this.frame(0);
   }
+  /** Cambia sport: la scena di prima sfuma in quella nuova. */
+  setSport(sport: Sport) {
+    if (sport === this.sport) return;
+    if (this.W && this.t > 0 && !this.still) {
+      this.old = document.createElement("canvas");
+      this.old.width = this.c.width; this.old.height = this.c.height;
+      this.old.getContext("2d")!.drawImage(this.c, 0, 0);
+      this.fade = 1;
+      this.fadeAt = performance.now();
+    }
+    this.sport = sport;
+    this.dust = [];
+    this.squad.forEach((q) => (q.lip = undefined));
+    if (this.still) this.frame(0);
+  }
+  /** Quota del terreno rispetto alla strada piana (negativa = più in alto). */
+  private rise(x: number) {
+    const w = WORLD[this.sport], u = x + this.dist, tilt = Math.sign(w.tilt) * Math.min(Math.abs(w.tilt), (this.sport === "trail" ? 92 : 44) / this.W);
+    return -(x - this.W / 2) * tilt + w.amp * (Math.sin(u * 0.011) + 0.45 * Math.sin(u * 0.027 + 1));
+  }
+  private slope(x: number) {
+    const w = WORLD[this.sport];
+    return -(x - this.W / 2) * Math.sign(w.tilt) * Math.min(Math.abs(w.tilt), (this.sport === "trail" ? 92 : 44) / this.W);
+  }
+  private ramp(x: number) {
+    const u = (((x + this.dist) % LIP) + LIP) % LIP;
+    return this.sport === "mtb" && u < RAMP ? KICK * Math.pow(u / RAMP, 1.7) : 0;
+  }
   setPosition(p: number) {
     const i = clamp(Math.floor(p), 0, this.keys.length - 1),
       j = Math.min(i + 1, this.keys.length - 1);
@@ -484,6 +766,23 @@ export class Scene {
 
   private ridge(x: number, k: number) {
     // profilo dei rilievi: k = livello
+    const sp = this.sport, tooth = (w: number, h: number) => { const i = Math.floor(x / w), f = x / w - i; return (1 - Math.abs(f * 2 - 1)) * h * (0.45 + hash(i) * 0.55); };
+    if (sp === "ride") {
+      if (k === 0) return 30 + Math.sin(x * 0.008) * 22 + Math.sin(x * 0.019 + 1) * 8;
+      if (k === 1) return 24 + Math.sin(x * 0.009 + 2) * 20;
+      if (k === 2) return 22 + Math.sin(x * 0.008 + 0.6) * 18;
+    } else if (sp === "trail") {
+      if (k === 0) return Math.pow(1 - Math.abs(Math.sin(x * 0.0056 + 0.5)), 1.1) * 150 + (1 - Math.abs(Math.sin(x * 0.019 + 1.3))) * 36 + tooth(23, 13) + tooth(9, 5);
+      if (k === 1) return (1 - Math.abs(Math.sin(x * 0.0076 + 2))) * 92 + (1 - Math.abs(Math.sin(x * 0.027))) * 20 + tooth(15, 8);
+    } else if (sp === "mtb") {
+      if (k === 0) return 44 + Math.sin(x * 0.0092) * 24 + Math.sin(x * 0.02) * 8;
+      if (k === 1) return 38 + Math.sin(x * 0.0085 + 2) * 20 + tooth(12, 13);
+      if (k === 2) return 40 + Math.sin(x * 0.0105) * 12 + tooth(18, 26);
+    } else if (sp === "hike" && k === 0) { // torri dolomitiche
+      const c = 62, i = Math.floor(x / c), f = x / c - i, a = (j: number) => (hash(j + 50) > 0.5 ? 62 + hash(j + 3) * 48 : 20 + hash(j + 3) * 26);
+      const e = clamp((f - 0.5) / 0.5), q = e * e * (3 - 2 * e);
+      return a(i) + (a(i + 1) - a(i)) * q + tooth(41, 46) + tooth(17, 15) + tooth(7, 5);
+    }
     if (k === 0)
       return (
         Math.pow(1 - Math.abs(Math.sin(x * 0.0092)), 1.25) * 88 +
@@ -499,7 +798,7 @@ export class Scene {
       off = this.dist * speed;
     g.beginPath();
     g.moveTo(-4, H);
-    for (let x = -4; x <= W + 6; x += 4) g.lineTo(x, base - this.ridge(x + off, k));
+    for (let x = -4 - (off % 3); x <= W + 6; x += 3) g.lineTo(x, base - this.ridge(x + off, k) + (k === 3 ? this.slope(x) * 0.7 : 0));
     g.lineTo(W + 6, H);
     g.closePath();
     const f = g.createLinearGradient(0, base - 90, 0, base + 46);
@@ -507,6 +806,65 @@ export class Scene {
     f.addColorStop(1, css(low));
     g.fillStyle = f;
     g.fill();
+  }
+  /** Dà volume alle cime: versante in ombra, canaloni con neve, cenge e ghiaioni. */
+  private rocks(base: number, speed: number, k: number, pal: Palette, tint: RGB, dolomite: boolean) {
+    // Le cime scorrono di pochi px al secondo: si disegnano su un'immagine larga e si rifanno ogni SPAN px
+    const SPAN = 48, off = this.dist * speed, old = this.peaks[k];
+    const same = old && old.pal === this.pal && old.sport === this.sport && old.W === this.W && old.base === base && old.d === this.d && off >= old.off && off - old.off < SPAN;
+    const w = this.W + SPAN + 8, h = Math.ceil(base) + 8;
+    if (!same) {
+      const c = old?.c ?? document.createElement("canvas");
+      c.width = w * this.d; c.height = h * this.d;
+      const g = c.getContext("2d")!;
+      g.scale(this.d, this.d);
+      this.paintRocks(g, w, off, base, k, pal, tint, dolomite);
+      this.peaks[k] = { c, pal: this.pal, sport: this.sport, W: this.W, base, d: this.d, off };
+    }
+    const now = this.peaks[k];
+    this.g.drawImage(now.c, now.off - off, 0, now.c.width / this.d, now.c.height / this.d);
+  }
+  private paintRocks(g: G, W: number, off: number, base: number, k: number, pal: Palette, tint: RGB, dolomite: boolean) {
+    const st = 3, a = Math.floor((off - 260) / st), n = Math.ceil((W + 520) / st);
+    const X = (i: number) => (a + i) * st - off, hs = Array.from({ length: n }, (_, i) => this.ridge((a + i) * st, k));
+    const win = dolomite ? 7 : 11, tops: number[] = [], side = pal.sx > 0.5 ? -1 : 1;
+    for (let i = win; i < n - win; i++) {
+      let top = hs[i] > (dolomite ? 58 : k ? 48 : 70);
+      for (let j = 1; top && j <= win; j++) top = hs[i] > hs[i - j] && hs[i] >= hs[i + j];
+      if (top) tops.push(i);
+    }
+    const dark = mix(mix(tint, pal.m3, 0.42), pal.top, 0.16), light = mix(tint, pal.sun, 0.5 - pal.night * 0.25);
+    const fade = (c: RGB, q: number, y: number) => { const f = g.createLinearGradient(0, y, 0, base + 4); f.addColorStop(0, css(c, q)); f.addColorStop(0.75, css(c, q * 0.6)); f.addColorStop(1, css(c, 0)); return f; };
+    g.save();
+    g.beginPath(); g.moveTo(X(0), base + 6); hs.forEach((v, i) => g.lineTo(X(i), base - v)); g.lineTo(X(n - 1), base + 6); g.clip();
+    for (const t of tops) {
+      const id = a + t, y0 = base - hs[t], H0 = hs[t];
+      // crinale a zigzag dalla cima al piede
+      const rib = (sd: number, drift: number, seed: number): P2[] => Array.from({ length: 8 }, (_, j) => [X(t) + sd * drift * H0 * (j / 7) + (j ? (hash(id * 0.37 + j + seed) - 0.5) * 11 : 0), y0 + (H0 * j) / 7]);
+      const flank = (sd: number) => { // segue il profilo fino alla sella
+        const out: P2[] = []; let i = t, low = hs[t];
+        while (i > 0 && i < n - 1 && Math.abs(i - t) < 80 && hs[i] < low + 9) { low = Math.min(low, hs[i]); out.push([X(i), base - hs[i]]); i += sd; if (i !== t && tops.includes(i)) break; }
+        out.push([X(i - sd) - (X(i - sd) - X(t)) * 0.45, base + 4]); return out;
+      };
+      g.fillStyle = fade(dark, 0.85, y0);
+      g.beginPath(); for (const q of [...flank(side), ...rib(-side, 0.07, 0).reverse()]) g.lineTo(q[0], q[1]); g.fill();
+      // spigolo illuminato
+      const r0 = rib(-side, 0.07, 0), r1 = rib(-side, 0.2, 5);
+      g.fillStyle = fade(light, 0.75, y0);
+      g.beginPath(); for (const q of [...r0, ...r1.slice(1).reverse()]) g.lineTo(q[0], q[1]); g.fill();
+      for (let j = 0; j < 3; j++) { // canaloni
+        const sx = X(t) + (hash(id + j * 7) - 0.5) * H0 * 0.55, i = Math.round((sx + off) / st) - a, top = base - (hs[i] ?? 0), L = (base - top) * (0.35 + hash(id + j) * 0.3);
+        if (L < 14) continue;
+        const sn = mix(pal.sun, pal.cloud, 0.4), w = 2 + hash(id + j + 3) * 2.4, y = top + 7;
+        g.fillStyle = css(j === 1 || !dolomite ? dark : mix(sn, pal.ground, pal.night * 0.55), 0.7);
+        g.beginPath(); g.moveTo(sx, y); g.lineTo(sx + w, y + L * 0.4); g.lineTo(sx - 1, y + L); g.lineTo(sx - w, y + L * 0.5); g.fill();
+      }
+      if (dolomite) for (let j = 1; j < 5; j++) { // cenge orizzontali, tipiche della dolomia
+        const y = y0 + H0 * (0.16 + j * 0.15), w = 7 + H0 * 0.05 * j, c = X(t) + (hash(id + j * 3) - 0.5) * 12;
+        line(g, [[c - w, y + 1.5], [c - w * 0.2, y - 0.6], [c + w, y + 1]], 1.3, css(j % 2 ? dark : light, 0.6));
+      }
+    }
+    g.restore();
   }
   private cloud(x: number, y: number, s: number) {
     const { g, pal } = this;
@@ -588,9 +946,11 @@ export class Scene {
     if (!this.W) return;
     dt = Math.min(dt, 0.05);
     this.t += this.still ? 0 : dt;
-    this.dist = this.t * 150;
+    const sport = this.sport, world = WORLD[sport];
+    this.dist += this.still ? 0 : dt * world.speed;
     this.zoom += (this.zoomTo - this.zoom) * (1 - Math.exp(-dt * 4.5));
-    const { g, W, pal, t, d } = this,
+    const { g, W, t, d } = this,
+      pal = place(this.pal, sport),
       z = this.zoom,
       // il foglio copre gli ultimi 34 px: la strada resta sempre sopra
       road = Math.min(this.H * 0.835, this.H - this.foot),
@@ -662,14 +1022,14 @@ export class Scene {
       }
     }
     this.layer(H * 0.69, 0.05, 0, pal.m1, mix(pal.m1, pal.low, 0.55));
-    {
+    if (sport === "run" || sport === "trail") {
       const base = H * 0.69,
         off = this.dist * 0.05,
         snow = 74;
       g.fillStyle = css(mix(pal.m1, pal.sun, 0.62 - pal.night * 0.47), 0.92);
       g.beginPath();
       const under: P2[] = [];
-      for (let x = -4; x <= W + 6; x += 2) {
+      for (let x = -4 - (off % 2); x <= W + 6; x += 2) {
         const r = this.ridge(x + off, 0),
           low = snow + 7 * Math.sin((x + off) * 0.33) + 4 * Math.sin((x + off) * 0.81);
         g.lineTo(x, base - r);
@@ -679,42 +1039,71 @@ export class Scene {
       g.closePath();
       g.fill();
     }
+    if (sport === "trail" || sport === "hike") this.rocks(H * 0.69, 0.05, 0, pal, pal.m1, sport === "hike");
     this.layer(H * 0.725, 0.11, 1, pal.m2, mix(pal.m2, pal.low, 0.3));
+    if (sport === "trail") this.rocks(H * 0.725, 0.11, 1, pal, pal.m2, false);
     this.layer(H * 0.765, 0.24, 2, pal.m3, mix(pal.m3, pal.hill, 0.5));
     {
       const off = this.dist * 0.42,
         cell = 58,
         a = Math.floor((off - 80) / cell);
-      this.layer(H * 0.805, 0.42, 3, pal.hill, pal.tree);
+      this.layer(H * 0.805, 0.42, 3, pal.hill, sport === "hike" ? mix(pal.hill, pal.tree, 0.3) : pal.tree);
       for (let i = a; i < a + W / cell + 4; i++)
         if (hash(i + 7) > 0.3) {
           const x = i * cell + hash(i) * 30 - off;
-          this.prop(x, H * 0.805 - this.ridge(x + off, 3) + 5, i, pal);
+          if (sport === "run" || sport === "ride") this.prop(x, H * 0.805 - this.ridge(x + off, 3) + 5 + this.slope(x) * 0.7, sport === "ride" && hash(i + 40) > 0.46 && hash(i + 40) < 0.8 ? i + 0.5 : i, pal);
+          else farProp(g, sport, x, H * 0.805 - this.ridge(x + off, 3) + 5 + this.slope(x) * 0.7, i, pal);
         }
     }
     // strada
     const rd = g.createLinearGradient(0, road - 20, 0, road + 26);
     rd.addColorStop(0, css(pal.road));
     rd.addColorStop(1, css(mix(pal.road, pal.ground, 0.5)));
-    g.fillStyle = rd;
-    g.fillRect(-W, road - 20, W * 3, 48);
-    g.fillStyle = css(pal.ground);
-    g.fillRect(-W, road + 24, W * 3, this.H);
+    const top = (x: number) => road + this.rise(x);
+    if (sport !== "run") {
+      const cell = sport === "mtb" ? 150 : 260, a = Math.floor(this.dist / cell) - 2;
+      for (let i = a; i < a + W / cell + 4; i++) {
+        const x = i * cell + hash(i + 70) * cell * 0.3 - this.dist;
+        roadside(g, sport, x, top(x) - 17, i, pal);
+      }
+    }
+    for (const [dy, fill] of [[-20, rd], [24, css(pal.ground)]] as [number, string | CanvasGradient][]) {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.moveTo(-10, this.H + 80);
+      for (let x = -10; x <= W + 14; x += world.amp ? 6 : W + 20) g.lineTo(x, top(x) + dy);
+      g.lineTo(W + 14, top(W + 14) + dy);
+      g.lineTo(W + 14, this.H + 80);
+      g.fill();
+    }
+    if (sport === "ride") { // riga laterale e mezzeria
+      g.fillStyle = css(mix([255, 255, 255], pal.ground, 0.1 + pal.night * 0.5), 0.9);
+      g.fillRect(-10, road - 16, W + 20, 1.6);
+      for (let x = -(this.dist % 92) - 46; x < W + 50; x += 92) g.fillRect(x, road + 16, 46, 3);
+    }
+    if (sport === "mtb") for (let i = Math.floor(this.dist / LIP); i * LIP - this.dist < W + 10; i++) { // rampe di terra
+      const x0 = i * LIP - this.dist, pts: P2[] = [[x0, top(x0) + 12]];
+      for (let u = 0; u < RAMP; u += 6) pts.push([x0 + u, top(x0 + u) - KICK * Math.pow(u / RAMP, 1.7) - 8]);
+      pts.push([x0 + RAMP, top(x0 + RAMP) - KICK - 8], [x0 + RAMP + 7, top(x0 + RAMP) + 12]);
+      poly(g, pts, css(mix(pal.road, pal.ground, 0.38)));
+      line(g, pts.slice(1, -1), 3, css(mix(pal.road, pal.sun, 0.3)));
+    }
     {
       const off = this.dist,
         a = Math.floor(off / 26) - 2;
-      g.fillStyle = css(mix(pal.road, pal.ground, 0.35), 0.6);
+      g.fillStyle = css(mix(pal.road, pal.ground, 0.35), sport === "ride" ? 0.25 : 0.6);
       for (let i = a; i < a + W / 26 + 5; i++) {
         const x = i * 26 + hash(i) * 20 - off;
         g.beginPath();
-        g.ellipse(x, road - 10 + hash(i + 2) * 28, 1 + hash(i + 9) * 3.4, 0.9, 0, 0, 7);
+        g.ellipse(x, top(x) - 10 + hash(i + 2) * 28, 1 + hash(i + 9) * (sport === "trail" ? 6 : 3.4), sport === "trail" ? 1.8 : 0.9, 0, 0, 7);
         g.fill();
       }
     }
     // squadra
     const n = this.squad.length,
-      S = Math.min(this.compact ? 0.82 : 1.24, W / 330, H / 220),
-      gap = Math.min(68 * S, (W - 74) / Math.max(1, n - 1)),
+      bike = sport === "ride" || sport === "mtb",
+      S = Math.min(this.compact ? 0.82 : 1.24, W / 330, H / 220) * (bike ? 0.94 : 1),
+      gap = Math.min(world.gap * S, (W - (bike ? 118 : 74)) / Math.max(1, n - 1)),
       order = [...Array(n).keys()].sort((a, b) => (a % 2) - (b % 2)).reverse();
     this.spots = [];
     for (const i of order) {
@@ -724,10 +1113,15 @@ export class Scene {
         goal = W / 2 - (i - (n - 1) / 2) * gap + Math.sin(t * 0.5 + i * 1.7) * 5;
       who.x = who.x === null || this.still ? goal : who.x + (goal - who.x) * (1 - Math.exp(-dt * 2.6));
       const x = who.x,
-        y = road + (i % 2 ? -7 : 9),
-        ph = t * 1.42 * (1 + (i % 3) * 0.013) + i * 0.37;
-      const j = t - who.jump,
-        jump = j >= 0 && j < 0.62 ? Math.sin((j / 0.62) * Math.PI) * 34 : 0;
+        y = top(x) + (i % 2 ? -7 : 9) - this.ramp(x),
+        ph = t * world.cad * (1 + (i % 3) * 0.013) + i * 0.37;
+      if (sport === "mtb") { // al bordo della rampa si decolla
+        const lip = Math.floor((x + this.dist - RAMP) / LIP);
+        if (who.lip !== undefined && lip > who.lip) who.jump = t;
+        who.lip = lip;
+      }
+      const air = sport === "mtb" ? 0.78 : 0.62, j = t - who.jump, fly = j >= 0 && j < air,
+        jump = fly ? Math.sin((j / air) * Math.PI) * 34 + (sport === "mtb" ? KICK * (1 - j / air) : 0) : 0;
       this.spots[i] = { x: W / 2 + (x - W / 2) * z, y: road + (y - road) * z, s: s * z };
       g.fillStyle = css(pal.ground, 0.3 - jump * 0.004);
       g.beginPath();
@@ -736,7 +1130,13 @@ export class Scene {
       g.save();
       g.translate(x, y);
       g.scale(s, s);
-      const o = runner(g, look, ph, pal, jump);
+      let o: { lamp: number[] };
+      if (bike) {
+        const b = 28 * s, ya = this.rise(x - b) - this.ramp(x - b), yb = this.rise(x + b) - (this.ramp(x + b) || this.ramp(x));
+        g.translate(0, -jump);
+        g.rotate(fly ? (-0.24 + (j / air) * 0.38) : Math.atan2(yb - ya, 2 * b));
+        o = rider(g, look, fly && sport === "mtb" ? 0.02 : ph, this.dist / (20 * s), pal, sport === "mtb", fly ? Math.sin((j / air) * Math.PI) : 0);
+      } else o = runner(g, look, ph, pal, jump, sport);
       g.restore();
       if (pal.night > 0.5) {
         const lx = x + o.lamp[0] * s,
@@ -754,7 +1154,8 @@ export class Scene {
         g.fill();
       }
       const c = Math.floor(ph * 2);
-      if (!this.still && who.foot !== c) {
+      if (sport === "mtb" && !fly && !this.still && Math.random() < dt * 26) this.dust.push({ x: x - 30 * s, y, vx: -90 - Math.random() * 90, vy: -22 - Math.random() * 46, a: 0.5, r: 1.4 + Math.random() * 2.4 });
+      if (!this.still && !bike && sport !== "hike" && who.foot !== c) {
         who.foot = c;
         for (let k = 0; k < 3; k++)
           this.dust.push({
@@ -784,9 +1185,10 @@ export class Scene {
         a = Math.floor(off / cell) - 3;
       for (let i = a; i < a + W / cell + 7; i++) {
         const x = i * cell + hash(i) * 12 - off,
-          y = road + 31 + hash(i + 4) * 7,
-          h = 10 + hash(i + 1) * 16,
+          y = top(x) + 31 + hash(i + 4) * 7,
+          h = (10 + hash(i + 1) * 16) * (sport === "trail" ? 0.6 : 1),
           b = Math.sin(t * 3 + i) * 2 - 5;
+        if (sport === "trail" && hash(i + 21) > 0.9) { rock(g, x, y + 8, 1.1, mix(pal.ground, pal.road, 0.25), mix(pal.ground, pal.road, 0.5)); continue; }
         g.strokeStyle = css(mix(pal.ground, pal.hill, hash(i + 6) * 0.8));
         g.lineWidth = 2.6;
         g.lineCap = "round";
@@ -794,8 +1196,15 @@ export class Scene {
         g.moveTo(x, y + 6);
         g.quadraticCurveTo(x, y - h * 0.5, x + b, y - h);
         g.stroke();
-        if (hash(i + 13) > 0.84) {
-          g.fillStyle = css(mix([255, 75, 43], pal.ground, pal.night * 0.7));
+        if (sport === "mtb") { // felci
+          if (hash(i + 13) > 0.6) for (let q = 1; q < 6; q++) { const e = q / 6, px = x + b * e * e, py = y - h * 1.1 * e; line(g, [[px - 6 * (1.1 - e), py - 3], [px, py], [px + 6 * (1.1 - e), py - 3]], 1.7, css(mix(pal.hill, pal.m3, 0.5))); }
+        } else if (sport === "ride" && hash(i + 13) > 0.8) { // girasoli
+          const sun = mix(hex("#ffc531"), pal.ground, pal.night * 0.7), yy = y - h - 9;
+          line(g, [[x + b, y - h], [x + b, yy]], 2.4, css(mix(pal.ground, pal.hill, 0.35)));
+          for (let q = 0; q < 8; q++) disc(g, x + b + Math.cos(q * 0.785) * 5, yy + Math.sin(q * 0.785) * 5, 2.7, css(sun));
+          disc(g, x + b, yy, 3.9, css(mix(hex("#5a3218"), pal.ground, pal.night * 0.6)));
+        } else if (sport !== "ride" && hash(i + 13) > (sport === "hike" ? 0.68 : sport === "trail" ? 0.93 : 0.84)) {
+          g.fillStyle = css(mix(sport === "hike" ? [[255, 255, 255], [255, 211, 77], [124, 108, 240]][i % 3 < 0 ? 0 : Math.abs(i) % 3] : sport === "trail" ? [190, 150, 240] : [255, 75, 43], pal.ground, pal.night * 0.7));
           g.beginPath();
           g.arc(x + b, y - h - 1, 3.4, 0, 7);
           g.fill();
@@ -803,6 +1212,16 @@ export class Scene {
       }
     }
     g.restore();
+    if (this.old) {
+      this.fade = 1 - (performance.now() - this.fadeAt) / 700;
+      if (this.fade <= 0) this.old = null;
+      else {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = this.fade;
+        g.drawImage(this.old, 0, 0, this.c.width, this.c.height);
+        g.globalAlpha = 1;
+      }
+    }
   }
 }
 

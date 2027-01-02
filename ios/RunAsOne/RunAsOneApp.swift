@@ -11,7 +11,11 @@ struct RunAsOneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(SyncEngine.shared).environment(Club.shared).environment(Router.shared)
+            #if DEBUG
+            if let name = SceneGallery.wanted { SceneGallery(name: name) } else { root }
+            #else
+            root
+            #endif
         }
         .onChange(of: phase) { _, now in
             switch now {
@@ -25,6 +29,10 @@ struct RunAsOneApp: App {
             await Self.scheduleRefresh()
             await SyncEngine.shared.refresh()
         }
+    }
+
+    private var root: some View {
+        RootView().environment(SyncEngine.shared).environment(Club.shared).environment(Router.shared)
     }
 
     private static func scheduleRefresh() {

@@ -7,6 +7,7 @@ import { Field, FileField, Modal } from "../design/ui";
 import { fileUrl, messageOf, useApi, useLoad } from "../lib/api";
 import { lightFor } from "../lib/format";
 import { useMe, useSquad } from "../lib/me";
+import { SPORTS, sportOf } from "../lib/sport";
 import type { PathData, Team, TeamEvent, TeamSummary } from "../lib/types";
 
 type Props = { teams: TeamSummary[]; teamId?: number; event?: TeamEvent; date?: string; onSaved: (e: TeamEvent, teamId: number) => void };
@@ -43,6 +44,10 @@ export function EventFields({ teams, teamId, event, date, onSaved }: Props) {
   const [left, setLeft] = useState<number[]>([]); // chi non viene invitato
   const bind = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value })) });
 
+  // Le uscite vecchie hanno un tipo scritto a mano: resta tra le scelte
+  const types = SPORTS.map((s) => s.label);
+  if (event?.event_type && !types.includes(event.event_type)) types.push(event.event_type);
+
   const pickPath = (id: string) => {
     const p = paths.find((x) => String(x.id) === id);
     setForm((f) => ({ ...f, path_id: id, distance_km: f.distance_km || (p?.distance ? (p.distance / 1000).toFixed(1) : "") }));
@@ -70,8 +75,8 @@ export function EventFields({ teams, teamId, event, date, onSaved }: Props) {
   return (
       <form className="r-form" onSubmit={save}>
         <div className="r-preview">
-          <RunnerScene compact foot={34} lights={[lightFor(form.date || "2027-01-01", form.hour || "10:00")]} ids={squad} />
-          <span>{form.name || "Dove si corre?"}</span>
+          <RunnerScene compact foot={34} lights={[lightFor(form.date || "2027-01-01", form.hour || "10:00")]} ids={squad} sport={sportOf(form.event_type)} />
+          <span>{form.name || "Dove si va?"}</span>
         </div>
         {!event && !teamId && teams.length > 1 && (
           <Field label="Squadra"><select value={team} onChange={(e) => { setTeam(Number(e.target.value)); setLeft([]); setForm((f) => ({ ...f, path_id: "" })); }}>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
@@ -86,7 +91,7 @@ export function EventFields({ teams, teamId, event, date, onSaved }: Props) {
         )}
         <div className="r-two">
           <Field label="Km (facoltativo)"><input type="number" inputMode="decimal" min="0" step="0.1" {...bind("distance_km")} /></Field>
-          <Field label="Tipo (facoltativo)"><input placeholder="Corsa, trail" {...bind("event_type")} /></Field>
+          <Field label="Tipo (facoltativo)"><select {...bind("event_type")}><option value="">Non indicato</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
         </div>
         <Field label="Arrivo, se diverso (facoltativo)"><input {...bind("end_place")} /></Field>
         <FileField label="Foto (facoltativa)" hint="Una foto del posto" accept="image/*" file={image} onPick={setImage} current={event?.event_img_url ? fileUrl(event.event_img_url) : null} />

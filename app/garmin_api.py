@@ -16,7 +16,9 @@ import garminconnect
 
 router = APIRouter()
 
-GARMIN_ACTIVITY_TYPES = {"running", "hiking", "trail_running", "mountain_biking"}
+GARMIN_ACTIVITY_TYPES = {
+    "running", "hiking", "trail_running", "mountain_biking", "cycling", "road_biking", "gravel_cycling",
+}
 
 # Import storico a blocchi: ogni richiesta deve stare nei 60 s di una funzione Vercel
 # (ogni attività nuova richiede anche il download del GPX).
