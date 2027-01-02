@@ -53,7 +53,7 @@ export default function HomePage() {
   return (
     <>
       <Screen
-        height="max(412px, calc(59dvh + 34px))"
+        height="max(412px, calc(59svh + 34px))"
         art={<RunnerScene lights={lights} ids={squad} onReady={(s) => { scene.current = s; }} />}
         bar={<><Logo /><BellButton /><button className="r-glass overflow-hidden" aria-label="Il tuo profilo" onClick={() => navigate("/profile")}>{me && <Face id={me.id} photo={me.profile_img_url} size={44} />}</button></>}
         head={events.length ? (

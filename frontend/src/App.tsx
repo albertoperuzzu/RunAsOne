@@ -21,6 +21,8 @@ import TeamsPage from "./pages/TeamsPage";
 
 // Caricata solo quando serve: chi usa l'app da telefono non ne paga il peso
 const AnalysisPage = lazyPage(() => import("./pages/AnalysisPage"));
+// Nessun link nell'app: si apre solo scrivendo l'indirizzo
+const AdminPage = lazyPage(() => import("./pages/AdminPage"));
 
 /** Ogni pagina nuova parte dall'alto; tornando indietro si ritrova il punto di prima. */
 function ScrollToTop() {
@@ -59,6 +61,7 @@ export default function App() {
             <Route path="/ultrahuman-redirect" element={<OAuthRedirect name="Ultrahuman" path="/ultrahuman" />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/admin" element={<Suspense fallback={<div className="p-5"><Loading rows={4} /></div>}><AdminPage /></Suspense>} />
           </Route>
           {/* Indirizzi della versione precedente */}
           <Route path="/createTeam" element={<Navigate to="/teams?nuova=1" replace />} />

@@ -57,7 +57,7 @@ export default function EventPage() {
   return (
     <>
       <Screen
-        height="max(396px, calc(57dvh + 34px))"
+        height="max(396px, calc(57svh + 34px))"
         art={<RunnerScene lights={[light]} ids={ids} zoom={innerHeight < 720 ? 1.03 : 1.07} />}
         bar={<><BackButton to={`/teams/${id}`} />{mine && !over && <><button className="r-glass" aria-label="Modifica" onClick={() => setEditing(true)}><Pencil /></button><button className="r-glass" aria-label="Elimina" onClick={remove}><Trash2 /></button></>}</>}
         head={event && <div className="r-head"><span className="r-when">{dayName(day(event.date))}, ore {hour(event.hour)}</span><h1 className="r-title xl mt-1.5">{event.name}</h1><p>{team.data?.name}{over ? ", già corsa" : ""}</p></div>}

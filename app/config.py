@@ -10,3 +10,6 @@ FRONTEND_URL = os.getenv(
     "FRONTEND_URL",
     "https://runasone.onrender.com" if IS_PRODUCTION else "http://localhost:5173",
 )
+
+# Unico utente che può aprire /admin (vedi admin.py)
+ADMIN_EMAIL = "alberto.peruzzu@gmail.com"

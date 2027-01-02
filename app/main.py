@@ -20,9 +20,11 @@ from app.paths import router as paths_router
 from app.notifications import router as notifications_router
 from app.analysis import router as analysis_router
 from app.calendar_items import router as calendar_items_router
+from app.admin import router as admin_router
 from app.db_search import UPLOAD_DIR
 from sqlalchemy.orm import Session
 from jose import jwt
+from datetime import datetime
 import os
 import atexit
 from app.auth_helpers import create_access_token, create_refresh_token, verify_token, is_refresh_token, REFRESH_TOKEN_EXPIRE_DAYS
@@ -137,6 +139,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     if not user or verify_password(form.password, user.hashed_password) is False:
         raise HTTPException(status_code=401, detail="Credenziali errate")
 
+    _mark_seen(user, db)
     access_token = create_access_token({"user_id": user.id})
 
     response_body = {
@@ -150,6 +153,13 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     response = JSONResponse(content=response_body)
     _set_refresh_cookie(response, user.id)
     return response
+
+
+def _mark_seen(user: User, db):
+    """Ultimo accesso: al login, a ogni apertura dell'app e mentre resta aperta (chiama /me ogni 8 minuti)."""
+    user.last_seen_at = datetime.utcnow()
+    db.add(user)
+    db.commit()
 
 
 def _set_refresh_cookie(response: Response, user_id: int):
@@ -204,6 +214,8 @@ def me(
     user = db.exec(select(User).where(User.id == user_id)).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    _mark_seen(user, db)
 
     # Se è entrato tramite refresh token, genera un nuovo access token
     new_access_token = None
@@ -266,6 +278,7 @@ app.include_router(paths_router, prefix="/paths")
 app.include_router(notifications_router, prefix="/notifications")
 app.include_router(analysis_router, prefix="/analysis")
 app.include_router(calendar_items_router, prefix="/calendar_items")
+app.include_router(admin_router, prefix="/admin")
 
 # ===========================
 # SERVE FRONTEND SOLO SU RENDER (su Vercel lo serve la CDN)

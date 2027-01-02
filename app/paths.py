@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, select, col, update
-from app.models import TeamEvent, UserPath, UserTeamLink, User
+from app.models import Activity, TeamEvent, UserPath, UserTeamLink, User
 from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.cloudinary_utils import is_production, upload_media
 from typing import List, Optional
 import gpxpy
+import gpxpy.gpx
 import polyline as polyline_encoder
 import os
 import uuid
+from pydantic import BaseModel
 
 router = APIRouter()
 
@@ -33,6 +35,26 @@ def _parse_gpx(gpx_bytes: bytes) -> tuple[Optional[str], Optional[float], Option
         return None, None, None
 
 
+def _store_gpx(gpx_bytes: bytes) -> str:
+    if is_production():
+        return upload_media(gpx_bytes, folder="gpx", resource_type="raw")
+    gpx_dir = "./uploads/gpx"
+    os.makedirs(gpx_dir, exist_ok=True)
+    gpx_filename = f"{uuid.uuid4()}.gpx"
+    with open(os.path.join(gpx_dir, gpx_filename), "wb") as f:
+        f.write(gpx_bytes)
+    return f"gpx/{gpx_filename}"
+
+
+def _build_gpx(name: str, points: list) -> bytes:
+    """Solo la traccia: niente orari né quote, che l'attività salvata non ha."""
+    gpx = gpxpy.gpx.GPX()
+    track = gpxpy.gpx.GPXTrack(name=name)
+    track.segments.append(gpxpy.gpx.GPXTrackSegment([gpxpy.gpx.GPXTrackPoint(lat, lng) for lat, lng in points]))
+    gpx.tracks.append(track)
+    return gpx.to_xml().encode("utf-8")
+
+
 def _resolve_profile_img(url: Optional[str]) -> str:
     img = url or "/public/default_user_img.jpg"
     if not img.startswith("/uploads/") and not img.startswith("/") and not img.startswith("http"):
@@ -52,15 +74,7 @@ async def upload_path(
     summary_polyline, distance, elevation_gain = _parse_gpx(gpx_bytes)
 
     # Salva il file GPX originale
-    if is_production():
-        gpx_url = upload_media(gpx_bytes, folder="gpx", resource_type="raw")
-    else:
-        gpx_dir = "./uploads/gpx"
-        os.makedirs(gpx_dir, exist_ok=True)
-        gpx_filename = f"{uuid.uuid4()}.gpx"
-        with open(os.path.join(gpx_dir, gpx_filename), "wb") as f:
-            f.write(gpx_bytes)
-        gpx_url = f"gpx/{gpx_filename}"
+    gpx_url = _store_gpx(gpx_bytes)
 
     photo_url = None
     if photo and photo.filename:
@@ -83,6 +97,46 @@ async def upload_path(
         distance=distance,
         elevation_gain=elevation_gain,
         gpx_url=gpx_url,
+    )
+    db.add(path)
+    db.commit()
+    db.refresh(path)
+    return path
+
+
+class PathFromActivity(BaseModel):
+    name: str
+
+
+@router.post("/from_activity/{activity_id}", response_model=UserPath)
+def path_from_activity(
+    activity_id: int,
+    payload: PathFromActivity,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    """Crea un percorso dalla traccia di una propria corsa, senza passare da Garmin."""
+    activity = db.get(Activity, activity_id)
+    if not activity or activity.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Attività non trovata")
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Serve un nome.")
+    points = polyline_encoder.decode(activity.summary_polyline) if activity.summary_polyline else []
+    if len(points) < 2:
+        raise HTTPException(status_code=400, detail="Questa corsa non ha una traccia GPS.")
+    if db.exec(select(UserPath.id).where(
+        UserPath.user_id == current_user.id, UserPath.summary_polyline == activity.summary_polyline
+    )).first():
+        raise HTTPException(status_code=409, detail="Questa traccia è già nei tuoi percorsi.")
+
+    path = UserPath(
+        user_id=current_user.id,
+        name=name,
+        summary_polyline=activity.summary_polyline,
+        distance=activity.distance,
+        elevation_gain=activity.elevation,
+        gpx_url=_store_gpx(_build_gpx(name, points)),
     )
     db.add(path)
     db.commit()
