@@ -58,9 +58,10 @@ struct ScenePage<Head: View, Content: View>: View {
 struct BigTitle: View {
     let text: String
     var size: CGFloat = 62
-    init(_ text: String, size: CGFloat = 62) { self.text = text; self.size = size }
+    var lines = 2
+    init(_ text: String, size: CGFloat = 62, lines: Int = 2) { self.text = text; self.size = size; self.lines = lines }
     var body: some View {
-        Text(text).font(.display(size)).kerning(-0.8).lineSpacing(-10).lineLimit(2).minimumScaleFactor(0.5)
+        Text(text).font(.display(size)).kerning(-0.8).lineLimit(lines).minimumScaleFactor(0.5)
             .shadow(color: .black.opacity(0.15), radius: 8).accessibilityAddTraits(.isHeader)
     }
 }

@@ -126,7 +126,7 @@ struct TeamView: View {
                 if let image = team.value?.imageUrl ?? summary?.imageUrl {
                     Remote(path: image).frame(width: 64, height: 64).clipShape(.circle).overlay(Circle().stroke(.white, lineWidth: 2))
                 }
-                BigTitle(team.value?.name ?? summary?.name ?? "").lineLimit(1)
+                BigTitle(team.value?.name ?? summary?.name ?? "", lines: 1)
             }
             .padding(.horizontal, 20)
         } content: {
