@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip }
       - name: Accesso, consenso e invio sul simulatore
         run: bash ios/ci/prova.sh
       - uses: actions/upload-artifact@v5

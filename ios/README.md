@@ -21,5 +21,5 @@ Ogni invio nuovo vuole un numero di Build più alto.
 
 ## Prove
 
-`bash ios/ci/prova.sh` avvia un server locale, scrive una corsa finta nel simulatore, fa il giro completo e controlla cosa è arrivato. GitHub lo ripete a ogni modifica di `ios/`.
+`PYTHON=python3.12 bash ios/ci/prova.sh` avvia un server locale, scrive una corsa finta nel simulatore, fa il giro completo e controlla cosa è arrivato. GitHub lo ripete a ogni modifica di `ios/`.
 L'invio in background si prova solo su un iPhone vero: il simulatore non lo supporta.

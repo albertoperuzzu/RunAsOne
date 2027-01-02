@@ -1,12 +1,12 @@
 #!/bin/bash
 # Giro completo: server locale + app sul simulatore + controllo di cosa è arrivato.
-# Dal Mac, nella cartella principale: bash ios/ci/prova.sh
+# Dal Mac, nella cartella principale: PYTHON=python3.12 bash ios/ci/prova.sh (da 3.10 a 3.13)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${OUT:-/tmp/runasone-prova}"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-python3 -m venv "$OUT/venv"
+"${PYTHON:-python3}" -m venv "$OUT/venv"
 "$OUT/venv/bin/pip" install -q -r requirements.txt
 cp -R app "$OUT/app"  # il database di prova non deve toccare quello locale
 (cd "$OUT" && SECRET_KEY=prova ALGORITHM=HS256 exec venv/bin/uvicorn app.main:app --port 8000 >server.log 2>&1) &
