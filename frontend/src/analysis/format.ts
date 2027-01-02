@@ -27,6 +27,9 @@ export const formatHours = (seconds: number) => {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 };
 
+export const effortName = (m: number) =>
+  m === 42195 ? "Maratona" : m > 21000 ? "Mezza maratona" : m < 1000 ? `${m} metri` : `${m / 1000} km`;
+
 /** In bici si ragiona in km/h, a piedi in min/km. */
 export const usesSpeed = (category: Category) => category === "ride";
 

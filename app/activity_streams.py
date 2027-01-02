@@ -49,6 +49,8 @@ class ActivityStream(SQLModel, table=True):
     max_hr: Optional[float] = Field(default=None)
     avg_power: Optional[float] = Field(default=None)
     avg_cadence: Optional[float] = Field(default=None)
+    # Misure per il carico, vedi app/training.py
+    metrics: Optional[dict] = Field(default=None, sa_column=Column(JsonType(none_as_null=True)))
     fetched_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -95,6 +97,8 @@ def time_weighted_mean(time_s, values, start=0, end=None) -> Optional[float]:
 
 def save_streams(db: Session, activity: Activity, source: str, streams: Streams) -> ActivityStream:
     """Salva (o sostituisce) le serie di un'attività già presente nel DB."""
+    from app.training import category, compute_metrics  # qui: training importa questo modulo
+
     data = normalize_streams(streams)
     hr = data.get("heart_rate")
 
@@ -110,6 +114,7 @@ def save_streams(db: Session, activity: Activity, source: str, streams: Streams)
         max_hr=max((v for v in hr if v is not None), default=None) if hr else None,
         avg_power=average("power_w"),
         avg_cadence=average("cadence_spm"),
+        metrics=compute_metrics(data, category(activity.activity_type)),
         fetched_at=datetime.utcnow(),
     )
     row = db.get(ActivityStream, activity_id) or ActivityStream(activity_id=activity_id, source=source, data=data)
@@ -175,10 +180,14 @@ def parse_garmin_details(details: dict, expected_distance: Optional[float] = Non
     return streams
 
 
+def download_garmin_streams(garmin: garminconnect.Garmin, activity: Activity) -> Streams:
+    details = garmin.get_activity_details(activity.garmin_id, maxchart=2000, maxpoly=0)
+    return parse_garmin_details(details or {}, activity.distance)
+
+
 def fetch_garmin_streams(activity: Activity, user: User, db: Session) -> Streams:
     garmin = get_garmin_client(user)
-    details = garmin.get_activity_details(activity.garmin_id, maxchart=2000, maxpoly=0)
-    streams = parse_garmin_details(details or {}, activity.distance)
+    streams = download_garmin_streams(garmin, activity)
     persist_refreshed_tokens(garmin, user, db)
     return streams
 

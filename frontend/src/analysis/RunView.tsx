@@ -4,16 +4,16 @@ import polyline from "@mapbox/polyline";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Footprints, Gauge, HeartPulse, Mountain, MoveRight, RotateCcw, TrendingDown, TrendingUp, Trophy, Zap } from "lucide-react";
 import RouteMap, { type LatLng } from "./RouteMap";
 import RouteRelief, { type ReliefPoint } from "./RouteRelief";
-import { HR_ZONES, niceTicks, smooth, timeInZones } from "./aggregate";
-import { Bar, COLORS, Header, Kpis, Section, Tile, type Kpi } from "./ui";
+import { HR_ZONES, niceTicks, smooth, timeInZones, ZONE_COLORS, zoneRanges, ZONES } from "./aggregate";
+import { Bar, COLORS, Header, Kpis, Section, Tile, Trio, type Kpi } from "./ui";
 import { ColumnChart, LineChart, Pills, type Line } from "./charts";
 import {
-  DASH, formatDuration, formatFullDate, formatKm, formatNumber, formatRate, rateFromSpeed, usesSpeed,
+  DASH, effortName, formatDuration, formatFullDate, formatKm, formatNumber, formatRate, rateFromSpeed, usesSpeed,
 } from "./format";
 import LinkChart, { type Question } from "./LinkChart";
 import type { Measure } from "./link";
 import { lightAt, useCount, useSeen } from "./motion";
-import type { ActivityDetail, ActivitySummary, BestEffort, Note, Power, Series, Split, Streams, Terrain } from "./types";
+import type { ActivityDetail, ActivitySummary, BestEffort, Load, Note, Power, Series, Split, Streams, Terrain, Threshold } from "./types";
 import { useAnalysis } from "./useAnalysis";
 
 type Span = [number, number]; // metri dall'inizio
@@ -99,6 +99,7 @@ function Detail({ detail, activities, onRetry }: { detail: ActivityDetail; activ
     { label: "Dislivello", color: COLORS.climb, value: a.elevation_gain_m == null ? DASH : `${formatNumber(a.elevation_gain_m)} m` },
     a.avg_hr == null ? null : { label: "Cuore", color: COLORS.heart, value: `${formatNumber(a.avg_hr)} bpm` },
     power?.avg == null ? null : { label: "Potenza", color: COLORS.power, value: `${formatNumber(power.avg)} W` },
+    a.load == null ? null : { label: "Punteggio", color: COLORS.load, value: formatNumber(a.load.score), note: "100 è un'ora alla soglia" },
     cadence == null ? null : { label: "Cadenza", color: COLORS.cadence, value: formatNumber(cadence) },
   ];
   return (
@@ -154,8 +155,9 @@ function Detail({ detail, activities, onRetry }: { detail: ActivityDetail; activ
             )}
           </Section>
           <Section id="sforzo" title="Cuore e potenza">
+            {a.load && <Score activity={a} load={a.load} activities={activities} />}
             {streams.heart_rate
-              ? <Heart streams={streams} activities={activities} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} wide={!power} />
+              ? <Heart streams={streams} activities={activities} threshold={detail.threshold} zones={a.zones?.heart ?? null} drift={analysis?.heart?.drift_pct ?? null} avg={a.avg_hr} max={a.max_hr} wide={!power} />
               : <Tile className={power ? "s6" : "s8"} title="Cuore"><p className="an-mut">Questa uscita è stata registrata senza battito.</p></Tile>}
             {power ? <PowerCard power={power} streams={streams} splits={splits} onSpan={setSpan} /> : <NoPower />}
           </Section>
@@ -246,9 +248,6 @@ const spanProps = (span: Span, onSpan: (s: Span | null) => void) => ({
   onFocus: () => onSpan(span), onBlur: () => onSpan(null),
 });
 
-const effortName = (m: number) =>
-  m === 42195 ? "Maratona" : m > 21000 ? "Mezza maratona" : m < 1000 ? `${m} metri` : `${m / 1000} km`;
-
 type Paint = { id: string; label: string; heat: Series; low: string; high: string };
 
 /** Le misure con cui si può colorare il percorso, dalla più blanda alla più intensa. */
@@ -282,6 +281,31 @@ function NoteRow({ note, onSpan }: { note: Note; onSpan: (s: Span | null) => voi
       <div><h4>{note.title}</h4><p>{note.text}</p></div>
       {note.value && <b className="an-num">{note.value}</b>}
     </article>
+  );
+}
+
+/** Quanto è costata l'uscita, e rispetto a cosa. */
+function Score({ activity, load, activities }: { activity: ActivitySummary; load: Load; activities: ActivitySummary[] }) {
+  const day = new Date(activity.date).getTime();
+  const recent = activities.filter((b) => {
+    const t = new Date(b.date).getTime();
+    return b.load && b.id !== activity.id && t < day && t > day - 90 * 86_400_000;
+  });
+  const lighter = recent.filter((b) => b.load!.score < load.score).length;
+  const pace = load.method === "pace";
+  const show = (v: number) => (pace ? formatRate(v, false) : `${formatNumber(v)} bpm`);
+  return (
+    <Tile title="Quanto è costata" subtitle="Durata e intensità in un numero solo: 100 è un'ora alla tua soglia">
+      <Trio items={[
+        ["Punteggio", formatNumber(load.score)], ["Intensità", `${formatNumber(load.intensity * 100)}%`],
+        [pace ? "Sforzo, come in piano a" : "Battito medio", show(load.value)],
+      ]} />
+      <p>
+        {/* Con meno di 5 uscite il confronto non dice nulla */}
+        {recent.length >= 5 && `Più impegnativa di ${lighter} delle tue ${recent.length} uscite nei 90 giorni precedenti. `}
+        {pace ? "Calcolata dal passo" : "Calcolata dal battito"}, con la soglia a {show(load.threshold)}. <Link className="an-link" to="/analysis">Cambia la soglia</Link>
+      </p>
+    </Tile>
   );
 }
 
@@ -366,12 +390,6 @@ function Ground({ terrain, adjusted }: { terrain: Terrain[]; adjusted: number | 
     </Tile>
   );
 }
-
-const Trio = ({ items }: { items: ([string, string] | null)[] }) => (
-  <dl className="an-trio">
-    {items.filter((i) => i != null).map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="an-num">{value}</dd></div>)}
-  </dl>
-);
 
 function Efforts({ efforts, onSpan }: { efforts: BestEffort[]; onSpan: (s: Span | null) => void }) {
   return (
@@ -495,10 +513,8 @@ function Panels({ className, streams, adjusted, speed, hover, onHover, span }: {
 }
 
 const HR_MAX_KEY = "analysis.hrMax";
-// Una sola tinta che si scalda: la zona più intensa è la più scura
-const ZONE_COLORS = ["#eeb4c8", "#e07fa3", "#d14f80", "#b01f55", "#720f36"];
 
-function Heart({ streams, activities, drift, avg, max, wide }: { wide: boolean; streams: Streams; activities: ActivitySummary[]; drift: number | null; avg: number | null; max: number | null }) {
+function Heart({ streams, activities, threshold, zones, drift, avg, max, wide }: { threshold: Threshold; zones: number[] | null; wide: boolean; streams: Streams; activities: ActivitySummary[]; drift: number | null; avg: number | null; max: number | null }) {
   const { ref, seen } = useSeen<HTMLDivElement>();
   // Senza valore impostato si usa la FC più alta registrata nelle attività già aperte
   const [saved, setSaved] = useState(() => localStorage.getItem(HR_MAX_KEY) ?? "");
@@ -509,15 +525,18 @@ function Heart({ streams, activities, drift, avg, max, wide }: { wide: boolean; 
   const typed = Number(saved);
   const custom = typed >= 120 && typed <= 230;
   const maxHr = custom ? typed : observed;
-  const seconds = timeInZones(streams.time_s, streams.heart_rate!, maxHr);
+  // Con la soglia le zone sono le stesse di Andamento; la massima serve solo finché manca
+  const own = zones && threshold.zones.heart ? zoneRanges(threshold.zones.heart, "heart") : null;
+  const seconds = own ? zones! : timeInZones(streams.time_s, streams.heart_rate!, maxHr);
+  const names = own ? ZONES : HR_ZONES.map((z) => z.label), ranges = own ?? HR_ZONES.map((z) => `${zoneRange(z, maxHr)} bpm`);
   const total = seconds.reduce((a, b) => a + b, 0) || 1;
   const most = Math.max(...seconds) || 1;
 
   return (
     <Tile
       className={`${wide ? "s8" : "s6"} an-heart`} title="Cuore"
-      subtitle={custom ? "Zone sulla tua frequenza massima" : "Zone sul massimo registrato"}
-      action={
+      subtitle={own ? `Zone sulla tua soglia, ${formatNumber(threshold.hr)} bpm${threshold.hr_estimated ? " stimati" : ""}` : custom ? "Zone sulla tua frequenza massima" : "Zone sul massimo registrato"}
+      action={own ? undefined :
         <label className="an-field">La tua massima
           <input
             type="number" min={120} max={230} placeholder={formatNumber(observed)} value={saved}
@@ -531,10 +550,10 @@ function Heart({ streams, activities, drift, avg, max, wide }: { wide: boolean; 
         drift == null ? null : ["Deriva", `${formatNumber(Math.max(drift, 0))}%`],
       ]} />
       <div ref={ref} className={`an-rows-list ${seen ? "in" : ""}`}>
-        {HR_ZONES.map((z, i) => (
-          <div key={z.name} className="an-row zone">
-            <span><strong>{z.label}</strong><em className="an-mut">{zoneRange(z, maxHr)} bpm</em></span>
-            <span>{seconds[i] > 0 && <Bar share={seconds[i] / most} color={ZONE_COLORS[i]} delay={i * 0.08} />}</span>
+        {names.map((name, i) => (
+          <div key={name} className="an-row zone">
+            <span><strong>{name}</strong><em className="an-mut">{ranges[i]}</em></span>
+            <span>{seconds[i] > 0 && <Bar share={seconds[i] / most} color={ZONE_COLORS.heart[i]} delay={i * 0.08} />}</span>
             <span>{formatDuration(seconds[i])}</span>
             <b className="an-num">{formatNumber((seconds[i] / total) * 100)}%</b>
           </div>

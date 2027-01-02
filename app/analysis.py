@@ -1,10 +1,12 @@
 """Analisi delle attività del singolo utente (viste desktop /analysis)."""
+import time
 from bisect import bisect_left
 from datetime import timedelta
 from typing import Dict, List, Optional
 
 import polyline
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from app.activity_streams import (
@@ -13,64 +15,53 @@ from app.activity_streams import (
 from app.auth_helpers import get_current_user
 from app.database import get_session
 from app.insights import analyze
-from app.models import Activity, User
+from app.models import Activity, TrainingThreshold, User
+from app.training import (
+    category, compute_best_efforts, fill_metrics, get_threshold, is_current, training_load, value_at, zone_seconds,
+)
 
 router = APIRouter()
 
-BEST_EFFORT_DISTANCES = (400, 1000, 5000, 10000, 21097.5, 42195)
 SPLIT_M = 1000
 MIN_LAST_SPLIT_M = 50
 # Variazioni di quota sotto questa soglia sono rumore del sensore
 ELEVATION_NOISE_M = 2
-
-
-def category(activity_type: Optional[str]) -> str:
-    """Riporta i tipi delle varie fonti (trail_running, TrailRun, ...) a poche categorie."""
-    t = (activity_type or "").lower()
-    if "trail" in t:
-        return "trail"
-    if "run" in t:
-        return "run"
-    if "hik" in t or "walk" in t:
-        return "hike"
-    if "bik" in t or "cycl" in t or "ride" in t:
-        return "ride"
-    return "other"
+# Le serie già salvate senza misure si completano un po' per volta, all'apertura dell'elenco
+METRICS_BUDGET_S = 4
 
 
 def summarize(
-    activity: Activity, duration_s=None, avg_hr=None, max_hr=None, avg_power=None, avg_cadence=None, has_streams=False,
+    activity: Activity, duration_s=None, avg_hr=None, max_hr=None, avg_power=None, avg_cadence=None, metrics=None,
+    has_streams=False, threshold=None,
 ) -> dict:
     distance = activity.distance or 0
     # Durata: colonna dedicata se esiste, poi serie, poi distanza / velocità media
     duration = getattr(activity, "duration", None) or duration_s
     if not duration and distance and activity.avg_speed:
         duration = distance / activity.avg_speed
+    kind = category(activity.activity_type)
+    avg_speed = activity.avg_speed or (distance / duration if duration and distance else None)
+    avg_hr = activity.avg_hr or avg_hr
     return {
         "id": activity.id,
         "name": activity.name,
-        "category": category(activity.activity_type),
+        "category": kind,
         "date": activity.date.isoformat(),
         "distance_m": distance,
         "duration_s": duration,
         "elevation_gain_m": activity.elevation,
-        "avg_speed_mps": activity.avg_speed or (distance / duration if duration and distance else None),
-        "avg_hr": getattr(activity, "avg_hr", None) or avg_hr,
+        "avg_speed_mps": avg_speed,
+        "avg_hr": avg_hr,
         "max_hr": getattr(activity, "max_hr", None) or max_hr,
         "avg_power": avg_power,
         "avg_cadence": avg_cadence,
         "source": activity_source(activity),
         "has_streams": has_streams,
+        "load": training_load(kind, duration, metrics, avg_speed, avg_hr, threshold) if threshold else None,
+        "zones": zone_seconds(metrics, threshold) if threshold else None,
+        # Tempo migliore per distanza (metri -> secondi). None: dettagli mancanti o attività non di corsa
+        "efforts": metrics.get("efforts") if is_current(metrics) else None,
     }
-
-
-def value_at(xs: List[float], ys: List[float], x: float) -> float:
-    """Interpolazione lineare con xs non decrescente e x dentro l'intervallo."""
-    i = bisect_left(xs, x)
-    if i == 0:
-        return ys[0]
-    x0, x1 = xs[i - 1], xs[i]
-    return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - x0) / (x1 - x0)
 
 
 def elevation_change(altitude, start: int, end: int):
@@ -117,28 +108,6 @@ def compute_splits(data: dict) -> List[dict]:
     return splits
 
 
-def compute_best_efforts(data: dict) -> List[dict]:
-    """Tratto continuo più veloce per ciascuna distanza classica."""
-    time_s, dist = data["time_s"], data["distance_m"]
-    efforts = []
-    for target in BEST_EFFORT_DISTANCES:
-        best = None
-        for i, d in enumerate(dist):
-            if d + target > dist[-1]:
-                break
-            duration = value_at(dist, time_s, d + target) - time_s[i]
-            if best is None or duration < best[0]:
-                best = (duration, d - dist[0])
-        if best:
-            efforts.append({
-                "distance_m": target,
-                "duration_s": best[0],
-                "pace_s_km": best[0] / target * 1000,
-                "start_m": best[1],
-            })
-    return efforts
-
-
 def similar_runs(activity: Activity, db: Session) -> List[dict]:
     """Uscite dei 90 giorni precedenti con distanza (±20%) e salita al km (±10 m) paragonabili."""
     if not activity.distance or not activity.avg_speed:
@@ -163,19 +132,64 @@ def similar_runs(activity: Activity, db: Session) -> List[dict]:
     ]
 
 
+class ThresholdIn(BaseModel):
+    """None = usa la stima."""
+    pace_s_km: Optional[float] = Field(default=None, ge=150, le=720)
+    hr: Optional[float] = Field(default=None, ge=100, le=220)
+
+
+@router.get("/threshold")
+def read_threshold(db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
+    return get_threshold(current_user.id, db)
+
+
+@router.put("/threshold")
+def save_threshold(
+    payload: ThresholdIn,
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    user_id = current_user.id
+    row = db.get(TrainingThreshold, user_id) or TrainingThreshold(user_id=user_id)
+    row.pace_s_km, row.hr = payload.pace_s_km, payload.hr
+    db.add(row)
+    db.commit()
+    return get_threshold(user_id, db)
+
+
+def complete_metrics(user_id: int, db: Session):
+    """Dalla più recente, perché la soglia si stima sugli ultimi 90 giorni."""
+    found = db.exec(
+        select(Activity.id, Activity.activity_type, ActivityStream.metrics)
+        .join(ActivityStream, ActivityStream.activity_id == Activity.id)
+        .where(Activity.user_id == user_id)
+        .order_by(Activity.date.desc())
+    ).all()
+    kinds = {i: category(t) for i, t, metrics in found if not is_current(metrics)}
+    deadline = time.monotonic() + METRICS_BUDGET_S
+    for activity_id in kinds:
+        if time.monotonic() > deadline:
+            break
+        fill_metrics([db.get(ActivityStream, activity_id)], kinds, db)
+
+
 @router.get("/activities")
 def list_activities(db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
+    user_id = current_user.id
+    complete_metrics(user_id, db)
+    threshold = get_threshold(user_id, db)
     rows = db.exec(
         select(
             Activity, ActivityStream.activity_id, ActivityStream.duration_s,
             ActivityStream.avg_hr, ActivityStream.max_hr, ActivityStream.avg_power, ActivityStream.avg_cadence,
+            ActivityStream.metrics,
         )
         .join(ActivityStream, ActivityStream.activity_id == Activity.id, isouter=True)
-        .where(Activity.user_id == current_user.id)
+        .where(Activity.user_id == user_id)
         .order_by(Activity.date)
     ).all()
     return [
-        summarize(act, *measures, has_streams=stream_id is not None)
+        summarize(act, *measures, has_streams=stream_id is not None, threshold=threshold)
         for act, stream_id, *measures in rows
     ]
 
@@ -211,13 +225,16 @@ def activity_detail(
     if not activity:
         raise HTTPException(status_code=404, detail="Attività non trovata")
 
-    result = {"streams": None, "streams_error": None, "splits": [], "best_efforts": [], "analysis": None}
+    result = {"streams": None, "streams_error": None, "splits": [], "best_efforts": [], "analysis": None,
+              "threshold": get_threshold(current_user.id, db)}
     row = None
     try:
         row = get_or_fetch_streams(activity, current_user, db)
     except StreamsUnavailable as e:
         result["streams_error"] = str(e)
     if row:
+        if not is_current(row.metrics):
+            fill_metrics([row], {row.activity_id: category(activity.activity_type)}, db)
         result.update(
             streams=row.data,
             splits=compute_splits(row.data),
@@ -231,8 +248,9 @@ def activity_detail(
         )
     result["activity"] = summarize(
         activity,
-        *((row.duration_s, row.avg_hr, row.max_hr, row.avg_power, row.avg_cadence) if row else ()),
+        *((row.duration_s, row.avg_hr, row.max_hr, row.avg_power, row.avg_cadence, row.metrics) if row else ()),
         has_streams=row is not None,
+        threshold=result["threshold"],
     )
     result["polyline"] = activity.summary_polyline
     return result

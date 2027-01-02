@@ -1,4 +1,4 @@
-import type { ActivitySummary, Category, Series } from "./types";
+import type { ActivitySummary, Category, Series, ZoneKind } from "./types";
 
 export type Period = "4w" | "13w" | "26w" | "52w" | "all";
 export const PERIODS: { id: Period; label: string; weeks: number | null }[] = [
@@ -48,17 +48,18 @@ export const inRange = (list: ActivitySummary[], r: Range) =>
   });
 
 export function totals(list: ActivitySummary[]) {
-  let distance = 0, duration = 0, elevation = 0, timedDistance = 0;
+  let distance = 0, duration = 0, elevation = 0, timedDistance = 0, load = 0;
   for (const a of list) {
     distance += a.distance_m;
     elevation += a.elevation_gain_m ?? 0;
+    load += a.load?.score ?? 0;
     if (a.duration_s) {
       duration += a.duration_s;
       timedDistance += a.distance_m;
     }
   }
   return {
-    count: list.length, distance, duration, elevation,
+    count: list.length, distance, duration, elevation, load,
     // media vera sul totale, non media delle medie
     speed: duration && timedDistance ? timedDistance / duration : null,
   };
@@ -104,6 +105,41 @@ export function trainingLoad(all: ActivitySummary[], range: Range) {
   return out;
 }
 
+const FITNESS_DAYS = 42, FATIGUE_DAYS = 7;
+
+export type FormDay = { day: Date; score: number; fitness: number | null; fatigue: number | null; form: number | null };
+
+/** Medie del punteggio giornaliero con peso decrescente, come il grafico PMC di TrainingPeaks:
+ *  fitness su 42 giorni, fatica su 7, forma = fitness meno fatica del giorno prima.
+ *  Si parte da zero alla prima uscita, quindi i primi 42 giorni restano vuoti.
+ *  ready: primo giorno affidabile. missing: uscite senza punteggio che pesano sul periodo. */
+export function fitnessForm(all: ActivitySummary[], range: Range) {
+  const scores = new Map<number, number>();
+  let first: Date | null = null, missing = 0;
+  const from = addDays(range.start, -FITNESS_DAYS);
+  for (const a of all) {
+    const date = new Date(a.date), day = startOfDay(date);
+    if (!a.load) {
+      if (date >= from && date < range.end) missing++;
+      continue;
+    }
+    if (!first || day < first) first = day;
+    scores.set(day.getTime(), (scores.get(day.getTime()) ?? 0) + a.load.score);
+  }
+  const days: FormDay[] = [];
+  if (!first) return { days, missing, ready: null };
+  const ready = addDays(first, FITNESS_DAYS);
+  let fitness = 0, fatigue = 0;
+  for (let day = first; day < range.end; day = addDays(day, 1)) {
+    const form = fitness - fatigue, score = scores.get(day.getTime()) ?? 0;
+    fitness += (score - fitness) / FITNESS_DAYS;
+    fatigue += (score - fatigue) / FATIGUE_DAYS;
+    const ok = day >= ready;
+    if (day >= range.start) days.push({ day, score, fitness: ok ? fitness : null, fatigue: ok ? fatigue : null, form: ok ? form : null });
+  }
+  return { days, missing, ready };
+}
+
 /** Velocità media pesata sulla distanza nei 28 giorni fino a ciascuna attività. */
 export function rollingSpeed(all: ActivitySummary[], points: ActivitySummary[]) {
   return points.map((p) => {
@@ -137,7 +173,58 @@ export function smooth(values: Series, radius: number): Series {
   });
 }
 
-/** Limiti delle zone in % della FC massima. */
+export const RECORD_DISTANCES = [400, 1000, 5000, 10000, 21097.5, 42195];
+
+export type Effort = { a: ActivitySummary; seconds: number };
+
+export function bestEffort(list: ActivitySummary[], metres: number): Effort | null {
+  let best: Effort | null = null;
+  for (const a of list) {
+    const seconds = a.efforts?.[metres];
+    if (seconds != null && (!best || seconds < best.seconds)) best = { a, seconds };
+  }
+  return best;
+}
+
+/** Tratto migliore di ogni uscita del periodo e record fino a quel giorno, contando anche le uscite di prima. */
+export function effortHistory(all: ActivitySummary[], list: ActivitySummary[], metres: number) {
+  const inside = new Set(list.map((a) => a.id));
+  let record = Infinity;
+  return [...all].sort((a, b) => a.date.localeCompare(b.date)).flatMap((a) => {
+    const seconds = a.efforts?.[metres];
+    if (seconds == null) return [];
+    record = Math.min(record, seconds);
+    return inside.has(a.id) ? [{ a, seconds, record }] : [];
+  });
+}
+
+/** Zone sulla soglia: gli inizi li calcola il backend (app/training.py). */
+export const ZONES = ["Recupero", "Fondo lento", "Medio", "Soglia", "Oltre soglia"];
+// Una sola tinta per misura che si scalda: la zona più intensa è la più scura
+export const ZONE_COLORS: Record<ZoneKind, string[]> = {
+  heart: ["#e79ab6", "#d86a92", "#c23c70", "#96194a", "#5f0c2d"],
+  pace: ["#8fb9e0", "#5b97cf", "#2f78b8", "#135590", "#0a3357"],
+};
+
+export function zoneTotals(list: ActivitySummary[], kind: ZoneKind) {
+  const out = ZONES.map(() => 0);
+  for (const a of list) a.zones?.[kind]?.forEach((s, i) => { out[i] += s; });
+  return out;
+}
+
+const minSec = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** Testo di ogni zona a partire dai suoi inizi. Nel passo i numeri scendono. */
+export function zoneRanges(starts: number[], kind: ZoneKind) {
+  const pace = kind === "pace", step = pace ? 1 : -1, show = pace ? minSec : String;
+  return ZONES.map((_, i) => {
+    if (i === 0) return pace ? `oltre ${show(starts[0])} /km` : `fino a ${show(starts[0] - 1)} bpm`;
+    if (i === starts.length) return pace ? `${show(starts[i - 1])} /km o meno` : `da ${show(starts[i - 1])} bpm`;
+    return `${show(starts[i - 1])}-${show(starts[i] + step)} ${pace ? "/km" : "bpm"}`;
+  });
+}
+
+/** Limiti delle zone in % della FC massima: si usano solo finché manca la soglia. */
 export const HR_ZONES = [
   { name: "Z1", label: "Recupero", from: 0, to: 0.6 },
   { name: "Z2", label: "Fondo lento", from: 0.6, to: 0.7 },

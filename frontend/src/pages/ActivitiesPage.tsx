@@ -40,6 +40,8 @@ export default function ActivitiesPage() {
       await api("/garmin_api/syncActivities");
       await list.reload();
       say("Corse aggiornate");
+      // Battito e serie delle corse nuove: in sottofondo, se non riesce si scaricano all'apertura
+      api("/garmin_api/importDetails", { method: "POST" }).catch(() => {});
     } catch (e) {
       say(messageOf(e));
     } finally {
@@ -49,7 +51,7 @@ export default function ActivitiesPage() {
 
   // Storico a blocchi: il backend elabora circa 20 attività per richiesta
   const importAll = async () => {
-    let start = 0, imported = 0;
+    let start = 0, imported = 0, detailed = 0, skip = 0;
     setStatus("Cerco le tue corse su Garmin");
     try {
       for (;;) {
@@ -59,9 +61,19 @@ export default function ActivitiesPage() {
         if (r.done) break;
         setStatus(`${imported} corse importate${r.oldest_date ? `, fino a ${monthOf(String(r.oldest_date)).toLowerCase()}` : ""}`);
       }
-      say(`Storico completo: ${imported} corse nuove`);
+      // Poi il dettaglio di ogni corsa. Se si interrompe, la volta dopo riparte da quelle che mancano
+      setStatus("Scarico battito e dettagli");
+      for (;;) {
+        const r = await api<{ saved: number; next_skip: number; remaining: number; done: boolean }>(`/garmin_api/importDetails?skip=${skip}`, { method: "POST" });
+        detailed += r.saved;
+        skip = r.next_skip;
+        if (r.done) break;
+        setStatus(`Battito e dettagli: ${r.remaining === 1 ? "manca 1 corsa" : `mancano ${r.remaining} corse`}`);
+      }
+      say(`Storico completo: ${imported} corse nuove, ${detailed} con nuovi dettagli`);
     } catch (e) {
-      say(`${messageOf(e)}${imported ? ` Prima dell'errore ne ho importate ${imported}.` : ""}`);
+      const before = [imported && `${imported} corse importate`, detailed && `${detailed} con i dettagli`].filter(Boolean).join(", ");
+      say(`${messageOf(e)}${before ? ` Prima dell'errore: ${before}.` : ""}`);
     } finally {
       setStatus(null);
       await list.reload();
@@ -115,7 +127,7 @@ export default function ActivitiesPage() {
             {months.length > 0 && (
               <section className="r-group">
                 {fromWatch > 0 && <div><span>Apple Watch<small>{fromWatch} {fromWatch === 1 ? "corsa arrivata" : "corse arrivate"} dall'app per iPhone</small></span></div>}
-                {garmin_connected && <button disabled={!!status} onClick={importAll}><span>Importa tutto lo storico Garmin{status && <small role="status">{status}</small>}</span><ChevronRight size={18} /></button>}
+                {garmin_connected && <button disabled={!!status} onClick={importAll}><span>Importa tutto lo storico Garmin<small role="status">{status ?? "Completa anche battito e dettagli delle corse già importate"}</small></span><ChevronRight size={18} /></button>}
                 <Link to="/garmin-connect"><span>{garmin_connected ? "Ricollega Garmin" : "Collega Garmin"}</span><ChevronRight size={18} /></Link>
               </section>
             )}

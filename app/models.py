@@ -84,6 +84,13 @@ class UltrahumanConnection(SQLModel, table=True):
     expires_at: int
 
 
+class TrainingThreshold(SQLModel, table=True):
+    """Soglia scelta dall'utente. Tabella a parte e non in User: è un dato solo suo."""
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    pace_s_km: Optional[float] = Field(default=None)
+    hr: Optional[float] = Field(default=None)
+
+
 class UserCreate(SQLModel):
     email: str
     name: str

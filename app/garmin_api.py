@@ -1,20 +1,23 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from app.database import get_session
-from app.activity_streams import ActivityStream
+from app.activity_streams import ActivityStream, StreamsUnavailable, download_garmin_streams, save_streams
 from app.paths import _build_gpx
 from app.models import User, Activity
 from app.db_utils import save_activities
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 from app.auth_helpers import get_current_user
 from app.garmin_auth import get_garmin_client, persist_refreshed_tokens
 from datetime import date, timedelta
 from typing import Optional
+import logging
+import time
 import gpxpy
 import polyline as polyline_encoder
 import garminconnect
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 GARMIN_ACTIVITY_TYPES = {
     "running", "hiking", "trail_running", "mountain_biking", "cycling", "road_biking", "gravel_cycling",
@@ -23,6 +26,12 @@ GARMIN_ACTIVITY_TYPES = {
 # Import storico a blocchi: ogni richiesta deve stare nei 60 s di una funzione Vercel
 # (ogni attività nuova richiede anche il download del GPX).
 HISTORY_BATCH_SIZE = 20
+
+# Dettagli a blocchi: ci si ferma prima dei 60 s, lasciando margine all'ultimo download.
+DETAILS_BATCH_SIZE = 10
+DETAILS_BUDGET_S = 30
+# Tanti errori di fila vogliono dire che è Garmin a non rispondere, non la singola corsa
+DETAILS_MAX_ERRORS = 3
 
 
 def _is_supported(act: dict) -> bool:
@@ -91,7 +100,8 @@ def import_history(
     """Importa lo storico Garmin un blocco alla volta, dalla più recente alla più vecchia.
 
     Il frontend richiama l'endpoint con start=next_start finché done è true.
-    Le attività già presenti (stesso garmin_id) vengono saltate senza riscaricare il GPX.
+    Alle attività già presenti (stesso garmin_id) si aggiungono solo durata e battito, se mancano:
+    il GPX non viene riscaricato.
     """
     if not current_user.garmin_connected:
         raise HTTPException(status_code=401, detail="Account Garmin non collegato")
@@ -118,7 +128,7 @@ def import_history(
         for act in new_acts:
             act["_polyline"] = _fetch_polyline(garmin, act["activityId"])
 
-        save_activities(new_acts, user_id=current_user.id, db=db)
+        save_activities(supported, user_id=current_user.id, db=db)
         persist_refreshed_tokens(garmin, current_user, db)
 
         oldest = batch[-1].get("startTimeLocal") if batch else None
@@ -135,6 +145,72 @@ def import_history(
         raise HTTPException(status_code=429, detail="Garmin sta limitando le richieste. Riprova tra qualche minuto.")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Errore durante l'import dello storico Garmin: {str(e)}")
+
+
+@router.post("/importDetails")
+def import_details(
+    skip: int = 0,
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """Scarica le serie (battito, passo, quota...) delle corse che non le hanno, dalla più recente.
+
+    Il frontend richiama l'endpoint con skip=next_skip finché done è true. skip conta le corse
+    per cui Garmin non ha dettagli: restano senza serie e vanno scavalcate.
+    """
+    if not current_user.garmin_connected:
+        raise HTTPException(status_code=401, detail="Account Garmin non collegato")
+    if skip < 0:
+        raise HTTPException(status_code=400, detail="skip non valido")
+
+    def missing(columns):
+        return (
+            select(columns)
+            .join(ActivityStream, ActivityStream.activity_id == Activity.id, isouter=True)
+            .where(
+                Activity.user_id == current_user.id, Activity.garmin_id.is_not(None),
+                ActivityStream.activity_id.is_(None),
+            )
+        )
+
+    activities = db.exec(
+        missing(Activity).order_by(Activity.date.desc(), Activity.id.desc()).offset(skip).limit(DETAILS_BATCH_SIZE)
+    ).all()
+    if not activities:
+        return {"saved": 0, "next_skip": skip, "remaining": 0, "done": True}
+
+    deadline = time.monotonic() + DETAILS_BUDGET_S
+    garmin = get_garmin_client(current_user)
+    saved = failed = errors = 0
+    try:
+        for activity in activities:
+            if time.monotonic() > deadline:
+                break
+            activity_id = activity.id
+            try:
+                save_streams(db, activity, "garmin", download_garmin_streams(garmin, activity))
+                saved += 1
+                errors = 0
+            except (StreamsUnavailable, garminconnect.GarminConnectNotFoundError):
+                failed += 1
+                errors = 0
+            except garminconnect.GarminConnectTooManyRequestsError:
+                raise HTTPException(status_code=429, detail="Garmin sta limitando le richieste. Riprova tra qualche minuto.")
+            except garminconnect.GarminConnectAuthenticationError:
+                raise HTTPException(status_code=401, detail="Sessione Garmin scaduta. Ricollega l'account Garmin.")
+            except Exception:
+                db.rollback()
+                logger.exception("Download serie fallito (attività %s)", activity_id)
+                failed += 1
+                errors += 1
+                if errors >= DETAILS_MAX_ERRORS:
+                    raise HTTPException(status_code=502, detail="Garmin non risponde. Riprova più tardi.")
+    finally:
+        persist_refreshed_tokens(garmin, current_user, db)
+
+    next_skip = skip + failed
+    remaining = max(db.exec(missing(func.count(Activity.id))).one() - next_skip, 0)
+    return {"saved": saved, "next_skip": next_skip, "remaining": remaining, "done": remaining == 0}
 
 
 def _gpx_response(activity_id: int, gpx: bytes):
