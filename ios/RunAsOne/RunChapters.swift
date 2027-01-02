@@ -154,7 +154,7 @@ struct HeartChapter: View {
                     Figure(label: "Massima", value: (run.maxHr ?? beats.keys.max()).map { Format.number($0) } ?? "n.d."),
                 ] + (heart?.driftPct.map { [Figure(label: "Deriva", value: "\(Format.number(max($0, 0)))%")] } ?? []))
                 if let heart, let drift = heart.driftPct {
-                    Text(heart.firstHr.flatMap { a in heart.secondHr.map { "Prima metà a \(Format.number(a)) bpm, seconda a \(Format.number($0)). " } } ?? "").font(.subheadline)
+                    Text(heart.firstHr.flatMap { a in heart.secondHr.map { "Tolti i primi 10 minuti, prima metà a \(Format.number(a)) bpm, seconda a \(Format.number($0)). " } } ?? "").font(.subheadline)
                         + Text(drift < 5 ? "A parità di sforzo il cuore ha retto bene fino in fondo." : "La deriva dice quanto in più lavora il cuore, a parità di sforzo, nella seconda parte. Sotto il 5% è un buon segno.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                 }

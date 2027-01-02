@@ -27,7 +27,7 @@ func niceTicks(_ low: Double, _ high: Double, _ count: Int = 4, time: Bool = fal
         let power = pow(10, log10(raw).rounded(.down))
         step = ([1, 2, 2.5, 5, 10].map { $0 * power }.first { $0 >= raw - 1e-12 }) ?? 10 * power
     }
-    return stride(from: (low / step - 1e-9).rounded(.up) * step, through: high + 1e-9, by: step).map { $0 }
+    return stride(from: (low / step - 1e-9).rounded(.up) * step, through: high + 1e-9, by: step).map { $0 + 0 }  // mai "-0"
 }
 
 // MARK: - Andamento

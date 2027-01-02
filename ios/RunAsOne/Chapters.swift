@@ -88,7 +88,7 @@ struct ChapterBox<Content: View>: View {
             }
             // Saltando qui il titolo deve fermarsi sotto la barra e il menu, non in cima allo schermo
             .overlay(alignment: .top) {
-                Color.clear.frame(height: 1).id(chapter.id).alignmentGuide(.top) { _ in 176 }.allowsHitTesting(false).accessibilityHidden(true)
+                Color.clear.frame(height: 1).id(chapter.id).alignmentGuide(.top) { _ in 192 }.allowsHitTesting(false).accessibilityHidden(true)
             }
             .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < 210 } action: { reading.mark(chapter.id, $0) }
             content
@@ -152,6 +152,6 @@ struct Gauge: View {
     }
 }
 
-enum Tone {
+enum Hue {
     static let distance = Color(hex: 0xf2431f), time = Color(hex: 0x3d3d4a), stride = Color(hex: 0x7b6a58)
 }

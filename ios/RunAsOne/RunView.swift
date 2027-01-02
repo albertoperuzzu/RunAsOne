@@ -15,7 +15,7 @@ enum Metric: String, CaseIterable, Identifiable {
         case .power: Color(hex: 0x6d3fc4)
         case .climb: Color(hex: 0x2f8287)
         case .cadence: Color(hex: 0xa8650c)
-        case .stride: Tone.stride
+        case .stride: Hue.stride
         }
     }
     func title(_ ride: Bool) -> String { self == .pace && ride ? "Velocità" : rawValue }
@@ -72,7 +72,8 @@ enum Metric: String, CaseIterable, Identifiable {
 struct Track {
     struct Point: Identifiable { let id: Int; let km, value: Double; let piece: Int }
     let points: [Point]
-    let low, high, mean: Double
+    let low, high: Double
+    var mean: Double
 
     init?(_ metric: Metric, _ s: RunDetail.Streams) { self.init(metric, metric.values(s), s) }
 
@@ -130,6 +131,9 @@ struct RunStory {
             return story
         }
         for metric in Metric.allCases where !(ride && metric == .stride) { story.tracks[metric] = Track(metric, s) }
+        // La media è quella della testata: due numeri diversi per la stessa cosa confondono
+        if let speed = detail.activity.avgSpeedMps, speed > 0 { story.tracks[.pace]?.mean = speed }
+        if let heart = detail.activity.avgHr { story.tracks[.heart]?.mean = heart }
         if !ride { story.flat = Track(.pace, detail.analysis?.adjustedMps, s) }
         story.stretches = Stretch.all(s)
         if let heart = s.heartRate {
@@ -283,6 +287,8 @@ struct RunView: View {
             ZStack {
                 if let route {
                     RouteView(route: route, scrub: scrub, km: run.km, tint: tint(route), hidden: heroGone)
+                } else if detail == nil, error == nil {
+                    RouteBones().transition(.opacity)
                 }
             }
             .frame(height: route == nil && detail != nil ? 24 : 250)
@@ -345,17 +351,24 @@ struct RunView: View {
             }
         }
         if !tracks.isEmpty {
-            ChapterBox(chapter: .charts, text: "Tieni il dito sul grafico per leggere ogni punto", reading: reading) {
-                chart
-                mapButton
+            Later(milliseconds: 250) {
+                ChapterBox(chapter: .charts, text: "Tieni il dito sul grafico per leggere ogni punto", reading: reading) {
+                    chart
+                    mapButton
+                }
             }
         } else { mapButton }
-        Later(milliseconds: 350) {
-            if d.splits.count > 1 || !d.bestEfforts.isEmpty { PaceChapter(detail: d, ride: ride, reading: reading) }
-            if !story.beats.isEmpty { HeartChapter(detail: d, beats: story.beats, highest: max(engine.log?.topHeart ?? 0, story.beats.keys.max() ?? 0), reading: reading) }
-            if let power = d.analysis?.power { PowerChapter(power: power, perKm: story.watts, reading: reading) }
-            if let terrain = d.analysis?.terrain, terrain.count > 1 { GroundChapter(terrain: terrain, flat: d.analysis?.adjustedAvgMps, ride: ride, reading: reading) }
-            if story.stretches.count > 2 { LinksChapter(key: "\(run.id) \(story.stretches.count)", stretches: story.stretches, ride: ride, reading: reading) }
+        // Uno alla volta: tutti insieme terrebbero fermo lo schermo
+        if d.splits.count > 1 || !d.bestEfforts.isEmpty { Later(milliseconds: 500) { PaceChapter(detail: d, ride: ride, reading: reading) } }
+        if !story.beats.isEmpty {
+            Later(milliseconds: 620) { HeartChapter(detail: d, beats: story.beats, highest: max(engine.log?.topHeart ?? 0, story.beats.keys.max() ?? 0), reading: reading) }
+        }
+        if let power = d.analysis?.power { Later(milliseconds: 740) { PowerChapter(power: power, perKm: story.watts, reading: reading) } }
+        if let terrain = d.analysis?.terrain, terrain.count > 1 {
+            Later(milliseconds: 860) { GroundChapter(terrain: terrain, flat: d.analysis?.adjustedAvgMps, ride: ride, reading: reading) }
+        }
+        if story.stretches.count > 2 {
+            Later(milliseconds: 980) { LinksChapter(key: "\(run.id) \(story.stretches.count)", stretches: story.stretches, ride: ride, reading: reading) }
         }
     }
 
@@ -487,10 +500,12 @@ private struct Plot: View, Equatable {
     }
 
     private var pad: Double { max((track.high - track.low) * 0.12, metric == .pace ? 0.1 : metric == .stride ? 0.02 : 3) }
-    private var floor: Double { max(0, track.low - pad) }
+    // Ci deve stare anche la linea "in piano": tagliata sul bordo sembrerebbe piatta
+    private var floor: Double { max(0, min(track.low, flat?.low ?? track.low) - pad) }
+    private var top: Double { max(track.high, flat?.high ?? track.high) + pad }
 
     var body: some View {
-        let floor = floor, top = track.high + pad, scrub = scrub
+        let floor = floor, top = top, scrub = scrub
         Chart {
             if let flat {
                 ForEach(flat.points) { p in

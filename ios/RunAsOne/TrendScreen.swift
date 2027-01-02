@@ -87,7 +87,7 @@ struct TrendScreen: View {
             }
             .accessibilityElement(children: .combine)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
-                tile("Tempo", Format.hours(d.now.seconds), Tone.time, change(d.now.seconds, d.before?.seconds))
+                tile("Tempo", Format.hours(d.now.seconds), Hue.time, change(d.now.seconds, d.before?.seconds))
                 tile("Dislivello", "\(Format.number(d.now.climb)) m", Metric.climb.color, change(d.now.climb, d.before?.climb))
                 tile(d.ride ? "Velocità media" : "Passo medio", Rate.text(Rate.value(d.now.speed, d.ride), d.ride), Metric.pace.color, faster(d))
                 tile("Cuore medio", d.heart.map { "\(Format.number($0.bpm)) bpm" } ?? "n.d.", Metric.heart.color, d.heart.map { "su \(outings($0.runs))" } ?? "Nessuna corsa con il battito")
@@ -118,8 +118,8 @@ struct TrendScreen: View {
                 Card(spacing: 14) {
                     Heading(title: "Quanto stai caricando", text: "Gli ultimi 7 giorni contro la tua settimana tipica, media degli ultimi 28")
                     Figures(items: [
-                        Figure(label: "Ultimi 7 giorni", value: "\(Format.km(last.week)) km", color: Tone.distance),
-                        Figure(label: "Settimana tipica", value: last.usual.map { "\(Format.km($0)) km" } ?? "n.d.", color: Tone.time),
+                        Figure(label: "Ultimi 7 giorni", value: "\(Format.km(last.week)) km", color: Hue.distance),
+                        Figure(label: "Settimana tipica", value: last.usual.map { "\(Format.km($0)) km" } ?? "n.d.", color: Hue.time),
                     ])
                     LoadPlot(key: d.key, load: d.load).equatable().frame(height: 190)
                     Text(advice(last)).font(.subheadline)
@@ -180,9 +180,9 @@ struct TrendScreen: View {
     private func records(_ d: TrendData) -> some View {
         ChapterBox(chapter: Self.best, text: "Il meglio del periodo", reading: reading) {
             VStack(spacing: 10) {
-                if let run = d.longest { record("La più lunga", "\(Format.km(run.km)) km", run, Tone.distance) }
+                if let run = d.longest { record("La più lunga", "\(Format.km(run.km)) km", run, Hue.distance) }
                 if let run = d.fastest { record("La più veloce", Rate.text(Rate.value(run.avgSpeedMps, d.ride), d.ride), run, Metric.pace.color) }
-                if let run = d.steepest { record("La più ripida", "\(Format.number(run.elevationGainM ?? 0)) m", run, Metric.climb.color) }
+                if let run = d.steepest { record("Quella con più salita", "\(Format.number(run.elevationGainM ?? 0)) m", run, Metric.climb.color) }
             }
         }
     }
@@ -277,7 +277,7 @@ private struct VolumeCard: View {
                 Text(chosen.map { "\(name($0)), \(outings($0.totals.count))" } ?? "in media \(data.monthly ? "al mese" : "a settimana"), quando corri").font(.footnote).foregroundStyle(Color.muted)
             }
             Columns(key: data.key, columns: data.volume.map { .init(label: Dates.text($0.start, data.monthly ? "MMM yy" : "d MMM"), value: shown($0.totals)) },
-                    color: size == .distance ? Tone.distance : size == .time ? Tone.time : Metric.climb.color, current: true, unit: size == .distance ? "" : size == .time ? " h" : " m", picked: $picked)
+                    color: size == .distance ? Hue.distance : size == .time ? Hue.time : Metric.climb.color, current: true, unit: size == .distance ? "" : size == .time ? " h" : " m", picked: $picked)
                 .frame(height: 180)
         }
         .onChange(of: data.key) { picked = nil }
@@ -297,12 +297,12 @@ private struct LoadPlot: View, Equatable {
     var body: some View {
         Chart(load) { one in
             AreaMark(x: .value("giorno", one.day), y: .value("km", one.week))
-                .foregroundStyle(LinearGradient(colors: [Tone.distance.opacity(0.24), Tone.distance.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                .foregroundStyle(LinearGradient(colors: [Hue.distance.opacity(0.24), Hue.distance.opacity(0.02)], startPoint: .top, endPoint: .bottom))
             LineMark(x: .value("giorno", one.day), y: .value("km", one.week), series: .value("linea", "settimana"))
-                .foregroundStyle(Tone.distance).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .foregroundStyle(Hue.distance).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
             if let usual = one.usual {
                 LineMark(x: .value("giorno", one.day), y: .value("km", usual), series: .value("linea", "tipica"))
-                    .foregroundStyle(Tone.time).lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                    .foregroundStyle(Hue.time).lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
             }
         }
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { v in AxisValueLabel { if let day = v.as(Date.self) { Text(Dates.text(day, load.count > 120 ? "MMM yy" : "d MMM")) } } } }
@@ -322,7 +322,7 @@ private struct BinPlot: View, Equatable {
     nonisolated static func == (a: BinPlot, b: BinPlot) -> Bool { a.key == b.key }
     var body: some View {
         Chart(bins) { bin in
-            BarMark(x: .value("km", bin.id), y: .value("uscite", bin.count), width: .ratio(0.72)).cornerRadius(6).foregroundStyle(Tone.distance)
+            BarMark(x: .value("km", bin.id), y: .value("uscite", bin.count), width: .ratio(0.72)).cornerRadius(6).foregroundStyle(Hue.distance)
                 .annotation(position: .top, spacing: 4) { Text("\(bin.count)").font(.footnote.weight(.semibold)).foregroundStyle(bin.count == 0 ? Color.muted : .ink) }
         }
         .chartYAxis(.hidden)

@@ -24,7 +24,7 @@ private struct Gleam: ViewModifier {
                     GeometryReader { box in
                         LinearGradient(colors: [.white.opacity(0), .white.opacity(0.75), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
                             .frame(width: box.size.width * 0.5)
-                            .rotationEffect(.degrees(12)).scaleEffect(y: 1.4)
+                            .scaleEffect(y: 3).rotationEffect(.degrees(12))
                             .offset(x: moved ? box.size.width * 1.2 : -box.size.width * 0.8)
                             .animation(.easeInOut(duration: 1.25).delay(0.25).repeatForever(autoreverses: false), value: moved)
                     }
@@ -69,7 +69,7 @@ struct Skeleton: View {
             month
             tickets(2)
         case .tickets: tickets(3)
-        case .teams: VStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Bone(height: 190, radius: 28) } }
+        case .teams: VStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in team } }
         case .paths:
             stats
             VStack(spacing: 10) { rows(4) }
@@ -169,6 +169,15 @@ struct Skeleton: View {
             }
         }
     }
+    private var team: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Bone(width: 200, height: 40, radius: 12)
+            Bone(width: 110)
+            Spacer(minLength: 16)
+            HStack(spacing: -11) { ForEach(0..<3, id: \.self) { _ in Bone(width: 40, height: 40, radius: 20).overlay(Circle().stroke(.white, lineWidth: 2.5)) } }
+        }
+        .padding(20).frame(maxWidth: .infinity, minHeight: 190, alignment: .leading).background(.white, in: .rect(cornerRadius: 28))
+    }
     private var post: some View {
         Card(spacing: 16) {
             HStack(spacing: 12) {
@@ -189,5 +198,15 @@ struct HeadBones: View {
             Bone(width: 170, height: 14, color: .white.opacity(0.35))
         }
         .gleaming()
+    }
+}
+
+/// Dove arriverà il percorso in 3D.
+struct RouteBones: View {
+    var body: some View {
+        Ellipse().stroke(.white.opacity(0.2), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            .frame(width: 250, height: 104).rotationEffect(.degrees(-8))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .gleaming()
     }
 }

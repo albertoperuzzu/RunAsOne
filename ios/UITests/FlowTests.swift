@@ -48,6 +48,8 @@ final class FlowTests: XCTestCase {
         see("Email o password sbagliate.")
         shot("02-accesso")
         write("Password", "prova-1234\n", clear: true)
+        _ = find("Continua")
+        declineSaving(wait: 8)  // può comparire proprio sopra Salute
         tap("Continua", line: #line)
         allowHealth()
 
@@ -231,11 +233,11 @@ final class FlowTests: XCTestCase {
         // Il "Continua" dell'app sta sotto, spento: conta solo quello di Salute.
         let go = app.buttons.matching(NSPredicate(format: "enabled == true AND label IN {'Allow', 'Consenti', 'Done', 'Next', 'Fine', 'Avanti', 'Continua'}"))
         var selected = false, picked = false, allowed = false
-        for _ in 0..<40 {
+        for _ in 0..<70 {  // su un simulatore appena azzerato Salute parte con calma
             declineSaving()
             if allowed, !consent.exists { return }
-            if all.exists { all.tap() } else if !selected, topics.exists { topics.tap(); selected = true }
-            if !picked, past.exists { past.tap(); picked = true }
+            if all.exists, all.isHittable { all.tap() } else if !selected, topics.exists, topics.isHittable { topics.tap(); selected = true }
+            if !picked, past.exists, past.isHittable { past.tap(); picked = true }
             if let ok = go.allElementsBoundByIndex.first(where: { $0.isHittable }) {
                 ok.tap()
                 allowed = true
