@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { avatar, Scene, type Light } from "./scene";
+import { avatar, Scene, type Light, type Sport } from "./scene";
 import { realPhoto } from "../lib/api";
 
 /** Ogni quanto ridisegnare: solo quando il canvas è visibile e la pagina è in primo piano. */
@@ -36,6 +36,8 @@ export function useFrames(ref: React.RefObject<HTMLCanvasElement | null>, draw: 
 type Props = {
   lights: Light[];
   ids: number[];
+  /** Paesaggio e personaggi; se cambia, una scena sfuma nell'altra. */
+  sport?: Sport;
   compact?: boolean;
   foot?: number;
   zoom?: number;
@@ -43,7 +45,7 @@ type Props = {
   onReady?: (scene: Scene) => void;
 };
 
-export function RunnerScene({ lights, ids, compact = false, foot = 62, zoom = 1, onReady }: Props) {
+export function RunnerScene({ lights, ids, sport = "run", compact = false, foot = 62, zoom = 1, onReady }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const ready = useRef(onReady);
@@ -64,6 +66,7 @@ export function RunnerScene({ lights, ids, compact = false, foot = 62, zoom = 1,
     s.setPosition(0);
   }, [keys, compact, foot]);
   useEffect(() => scene.current!.setSquad(squad ? squad.split(",").map(Number) : []), [squad, compact, foot]);
+  useEffect(() => scene.current!.setSport(sport), [sport, compact, foot]);
   useEffect(() => {
     scene.current!.zoomTo = zoom;
   }, [zoom, compact, foot]);

@@ -2,6 +2,7 @@ import Splash from "../components/Splash";
 import { createContext, useContext, useState, useEffect } from "react";
 import API_BASE_URL from "../config";
 import { clearApiCache } from "../lib/api";
+import { forgetSport } from "../lib/sport";
 
 type User = {
   nickname: string;
@@ -107,6 +108,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       console.error("Errore logout:", err);
     } finally {
       clearApiCache();
+      forgetSport();
       setIsAuthenticated(false);
       setUser(null);
       setToken(null);
