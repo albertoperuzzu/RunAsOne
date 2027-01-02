@@ -12,20 +12,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  prova:
+  versione-finale:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Compila per iPhone, versione da distribuire (senza firma)
         run: |
           xcodebuild -version
           set -o pipefail
           xcodebuild build -project ios/RunAsOne.xcodeproj -scheme RunAsOne -configuration Release \
             -destination generic/platform=iOS -derivedDataPath /tmp/release CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning:|\*\*"
+
+  prova:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
       - name: Accesso, consenso e invio sul simulatore
         run: bash ios/ci/prova.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: prova

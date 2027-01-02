@@ -72,8 +72,8 @@ struct Health: Sendable {
         let meters = try await amounts(.distanceWalkingRunning, .meter(), in: workout)
         let heart = workout.statistics(for: HKQuantityType(.heartRate))
         let total = workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meter())
-        let average = heart?.averageQuantity()?.doubleValue(for: Self.bpm)
-            ?? (heartRate.v.isEmpty ? nil : heartRate.v.reduce(0, +) / Double(heartRate.v.count))
+        var average = heart?.averageQuantity()?.doubleValue(for: Self.bpm)
+        if average == nil, !heartRate.v.isEmpty { average = heartRate.v.reduce(0, +) / Double(heartRate.v.count) }
 
         let iso = ISO8601DateFormatter()
         iso.timeZone = (workout.metadata?[HKMetadataKeyTimeZone] as? String).flatMap(TimeZone.init) ?? .current
