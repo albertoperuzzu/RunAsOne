@@ -8,7 +8,7 @@ import { RouteGlyph } from "../design/Route";
 import { useFeedback } from "../design/Feedback";
 import { CountUp, Empty, Failure, Loading, Logo, Screen, SmallScene } from "../design/ui";
 import { useUser } from "../context/UserContext";
-import { messageOf, useApi, useLoad } from "../lib/api";
+import { messageOf, useApi, useLoad, useReturn } from "../lib/api";
 import { capital, clock, day, dayName, km, movingTime } from "../lib/format";
 import { useSquad } from "../lib/me";
 import type { Activity } from "../lib/types";
@@ -21,6 +21,8 @@ export default function ActivitiesPage() {
   const { say } = useFeedback();
   const { garmin_connected } = useUser();
   const list = useLoad<Activity[]>("/db/getDBActivities");
+  useReturn(list.reload);
+  const fromWatch = list.data?.filter((a) => a.source === "apple_health").length ?? 0;
   const squad = useSquad();
   const [syncing, setSyncing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export default function ActivitiesPage() {
         {list.error && !list.data ? <Failure text={list.error} retry={list.reload} /> : !list.data ? <Loading /> : (
           <>
             {months.length === 0 && (
-              <Empty title="Pronti a partire" text={garmin_connected ? "Garmin è collegato. Importa le corse già fatte." : "Collega Garmin e le tue corse arrivano qui."}>
+              <Empty title="Pronti a partire" text={garmin_connected ? "Garmin è collegato. Importa le corse già fatte." : "Con Apple Watch serve l'app RunAsOne per iPhone, ora in prova: accedi con questo account e le corse arrivano da sole, anche quelle passate. Con Garmin collega l'account."}>
                 {garmin_connected ? <button className="r-btn small" disabled={!!status} onClick={importAll}>{status ? "Importo" : "Importa le corse"}</button> : <Link className="r-btn small" to="/garmin-connect">Collega Garmin</Link>}
               </Empty>
             )}
@@ -112,6 +114,7 @@ export default function ActivitiesPage() {
             {(list.data.length > shown) && <button className="r-btn soft wide mt-5" onClick={() => setShown((n) => n + STEP)}>Mostra altre corse</button>}
             {months.length > 0 && (
               <section className="r-group">
+                {fromWatch > 0 && <div><span>Apple Watch<small>{fromWatch} {fromWatch === 1 ? "corsa arrivata" : "corse arrivate"} dall'app per iPhone</small></span></div>}
                 {garmin_connected && <button disabled={!!status} onClick={importAll}><span>Importa tutto lo storico Garmin{status && <small role="status">{status}</small>}</span><ChevronRight size={18} /></button>}
                 <Link to="/garmin-connect"><span>{garmin_connected ? "Ricollega Garmin" : "Collega Garmin"}</span><ChevronRight size={18} /></Link>
               </section>

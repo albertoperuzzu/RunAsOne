@@ -26,13 +26,15 @@ export function useAnalysis<T>(path: string) {
         setState({ path, data: await res.json() });
       } catch (e) {
         if (controller.signal.aborted) return;
-        setState({ path, error: e instanceof Error ? e.message : "Errore nel caricamento dei dati." });
+        const error = e instanceof Error ? e.message : "Errore nel caricamento dei dati.";
+        setState((s) => (s?.path === path && s.data ? s : { path, error })); // un aggiornamento fallito non toglie i dati
       }
     })();
     return () => controller.abort();
   }, [path, attempt]);
 
   const retry = useCallback(() => { setState(null); setAttempt((n) => n + 1); }, []);
+  const refresh = useCallback(() => setAttempt((n) => n + 1), []);
   const current = state?.path === path ? state : null;
-  return { data: current?.data, error: current?.error, loading: !current, retry };
+  return { data: current?.data, error: current?.error, loading: !current, retry, refresh };
 }

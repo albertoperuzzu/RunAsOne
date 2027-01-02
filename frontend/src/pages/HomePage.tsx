@@ -9,7 +9,7 @@ import { Crew, Face, RunnerScene } from "../design/Runners";
 import type { Light, Scene } from "../design/scene";
 import { CountUp, Logo, Screen } from "../design/ui";
 import { useUser } from "../context/UserContext";
-import { useLoad } from "../lib/api";
+import { useLoad, useReturn } from "../lib/api";
 import { addDays, capital, clock, day, dayName, hour, isoDay, km, lightFor, monday, movingTime, shortDate } from "../lib/format";
 import { teamGradient, useMe, useTeams } from "../lib/me";
 import type { Activity, CalendarEvent, Invite, TeamSummary } from "../lib/types";
@@ -25,7 +25,8 @@ export default function HomePage() {
   const me = useMe().data;
   const teams = useTeams();
   const calendar = useLoad<CalendarEvent[]>("/db/calendar");
-  const activities = useLoad<Activity[]>("/db/getDBActivities").data;
+  const { data: activities, reload: reloadActivities } = useLoad<Activity[]>("/db/getDBActivities");
+  useReturn(reloadActivities);
   const invites = useLoad<Invite[]>("/handle_invites/check_invites");
   const events = useMemo(() => calendar.data?.slice(0, 6) ?? [], [calendar.data]);
 
@@ -82,9 +83,9 @@ export default function HomePage() {
         )}
 
         {activities && (activities.length ? <Week activities={activities} /> : (
-          <Link className="r-last" to={garmin_connected ? "/activities" : "/garmin-connect"}>
+          <Link className="r-last" to="/activities">
             <div className="r-glyph grid place-items-center" style={{ background: "linear-gradient(150deg,#ff8a3c,#ff4b2b)" }}><Watch size={32} /></div>
-            <span><b>{garmin_connected ? "Importa le tue corse" : "Collega Garmin"}</b><em>Qui vedrai i km della settimana</em></span>
+            <span><b>{garmin_connected ? "Importa le tue corse" : "Porta qui le tue corse"}</b><em>Da Apple Watch o da Garmin</em></span>
             <ChevronRight size={20} />
           </Link>
         ))}

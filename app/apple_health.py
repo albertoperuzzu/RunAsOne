@@ -7,6 +7,7 @@ A differenza di Strava, questi dati si salvano e contano per team e classifiche.
 """
 from bisect import bisect_right
 from datetime import timedelta
+from math import cos, hypot, radians
 from typing import List, Literal, Optional, Tuple
 
 import polyline as polyline_encoder
@@ -29,7 +30,7 @@ IGNORED_ORIGINS = ("com.garmin.",)
 SAME_WORKOUT = timedelta(minutes=5)
 
 MAX_POINTS = 2000           # come le serie Garmin
-MAX_POLYLINE_POINTS = 1000  # finisce negli elenchi: va tenuta leggera
+ROUTE_TOLERANCE = 4         # metri: la traccia finisce negli elenchi, va tenuta leggera
 MAX_GAP = 30                # secondi senza campioni oltre i quali la serie resta vuota
 SPEED_WINDOW = 10           # secondi prima e dopo, se la velocità va ricavata dalla distanza
 
@@ -209,6 +210,30 @@ def build_streams(w: Workout) -> Streams:
     }
 
 
+def simplify(points: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    """Douglas-Peucker: toglie i punti che spostano la traccia meno di ROUTE_TOLERANCE metri."""
+    k = cos(radians(points[0][0]))
+    flat = [(lng * 111_320 * k, lat * 111_320) for lat, lng in points]
+    keep = {0, len(points) - 1}
+    todo = [(0, len(points) - 1)]
+    while todo:
+        a, b = todo.pop()
+        (ax, ay), (bx, by) = flat[a], flat[b]
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        far, at = ROUTE_TOLERANCE, None
+        for i in range(a + 1, b):
+            px, py = flat[i][0] - ax, flat[i][1] - ay
+            t = min(1.0, max(0.0, (px * dx + py * dy) / length)) if length else 0
+            d = hypot(px - t * dx, py - t * dy)
+            if d > far:
+                far, at = d, i
+        if at is not None:
+            keep.add(at)
+            todo += [(a, at), (at, b)]
+    return [points[i] for i in sorted(keep)]
+
+
 # ── Salvataggio ─────────────────────────────────────────────────────────────
 
 def _fill(activity: Activity, w: Workout):
@@ -222,8 +247,7 @@ def _fill(activity: Activity, w: Workout):
         activity.max_speed = max(w.speed.v)
     points = list(zip(w.route.lat, w.route.lng))
     if len(points) > 1:
-        every = -(-len(points) // MAX_POLYLINE_POINTS)
-        activity.summary_polyline = polyline_encoder.encode(points[::every] + [points[-1]])
+        activity.summary_polyline = polyline_encoder.encode(simplify(points))
         activity.start_act, activity.end_act = list(points[0]), list(points[-1])
         activity.elev_high = max(w.route.alt)
 
@@ -237,13 +261,25 @@ def _find(w: Workout, user_id: int, db: Session) -> Optional[Activity]:
 
 
 def _recorded_elsewhere(w: Workout, user_id: int, db: Session) -> bool:
+    """La stessa corsa da un'altra app o da Garmin. Il riscaldamento salvato a parte non conta:
+    due corse sono la stessa se si sovrappongono per più di metà della più breve."""
     start = w.start.replace(tzinfo=None)
-    return db.exec(
-        select(Activity.id).where(
-            Activity.user_id == user_id,
-            Activity.date.between(start - SAME_WORKOUT, start + SAME_WORKOUT),
+    end = w.end.replace(tzinfo=None)
+    nearby = db.exec(
+        select(Activity).where(
+            Activity.user_id == user_id, Activity.date > start - timedelta(days=1), Activity.date < end,
         )
-    ).first() is not None
+    ).all()
+    for other in nearby:
+        seconds = other.duration or (other.distance / other.avg_speed if other.distance and other.avg_speed else 0)
+        if not seconds:
+            if abs(other.date - start) <= SAME_WORKOUT:
+                return True
+            continue
+        overlap = (min(end, other.date + timedelta(seconds=seconds)) - max(start, other.date)).total_seconds()
+        if overlap > min(w.duration, seconds) / 2:
+            return True
+    return False
 
 
 @router.post("/workouts")
