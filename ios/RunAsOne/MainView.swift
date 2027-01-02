@@ -1,16 +1,19 @@
+import Observation
 import SwiftUI
 
 /// Dove siamo: una pila di schermate per ogni scheda.
 @MainActor
-final class Router: ObservableObject {
+@Observable
+final class Router {
     static let shared = Router()
     enum Tab: Hashable { case home, calendar, teams, paths, runs }
 
-    @Published var tab = Tab.home
-    @Published private var stacks: [Tab: NavigationPath] = [:]
+    var tab = Tab.home
+    private var stacks: [Tab: NavigationPath] = [:]
 
     func stack(_ tab: Tab) -> Binding<NavigationPath> {
-        Binding(get: { self.stacks[tab] ?? NavigationPath() }, set: { self.stacks[tab] = $0 })
+        _ = stacks[tab]  // letto qui, chi disegna la pila si aggiorna quando cambia
+        return Binding(get: { self.stacks[tab] ?? NavigationPath() }, set: { self.stacks[tab] = $0 })
     }
     func push<Value: Hashable>(_ value: Value) { stacks[tab, default: NavigationPath()].append(value) }
     /// Apre una schermata in un'altra scheda, da capo.
@@ -25,9 +28,10 @@ final class Router: ObservableObject {
 }
 
 struct MainView: View {
-    @EnvironmentObject private var router: Router
+    @Environment(Router.self) private var router
 
     var body: some View {
+        @Bindable var router = router
         TabView(selection: $router.tab) {
             Stack(tab: .home) { HomeView() }.tabItem { Label("Home", systemImage: "house.fill") }.tag(Router.Tab.home)
             Stack(tab: .calendar) { CalendarView() }.tabItem { Label("Calendario", systemImage: "calendar") }.tag(Router.Tab.calendar)
@@ -40,7 +44,7 @@ struct MainView: View {
     }
 
     private struct Stack<Content: View>: View {
-        @EnvironmentObject private var router: Router
+        @Environment(Router.self) private var router
         let tab: Router.Tab
         @ViewBuilder let content: Content
         var body: some View {

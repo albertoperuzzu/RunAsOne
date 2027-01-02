@@ -60,6 +60,7 @@ struct Pen {
 
     func fill(_ color: RGB, _ alpha: Double = 1) { ctx.fill(path, with: .color(Color(color, alpha))) }
     func fill(_ shading: GraphicsContext.Shading) { ctx.fill(path, with: shading) }
+    func fill(_ path: Path, _ shading: GraphicsContext.Shading) { ctx.fill(path, with: shading) }
     func stroke(_ color: RGB, _ alpha: Double = 1, width: Double) {
         ctx.stroke(path, with: .color(Color(color, alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
     }

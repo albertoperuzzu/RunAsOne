@@ -2,21 +2,12 @@ import SwiftUI
 
 /// Tutte le corse, mese per mese, e da dove arrivano.
 struct RunsView: View {
-    @EnvironmentObject private var engine: SyncEngine
-    @EnvironmentObject private var club: Club
+    @Environment(SyncEngine.self) private var engine
+    @Environment(Club.self) private var club
     @StateObject private var garmin = Garmin()
     @State private var web: WebPage?
     @State private var connecting = false
 
-    private struct Month: Identifiable { let id: String; var runs: [Run]; var km: Double { runs.filter(\.onFoot).reduce(0) { $0 + $1.km } } }
-    private var months: [Month] {
-        var out: [Month] = []
-        for run in engine.runs ?? [] {
-            let name = Dates.text(run.day, "LLLL yyyy").capitalizedFirst
-            if out.last?.id == name { out[out.count - 1].runs.append(run) } else { out.append(Month(id: name, runs: [run])) }
-        }
-        return out
-    }
     private var linked: Bool { engine.profile?.garmin == true }
 
     var body: some View {
@@ -26,24 +17,24 @@ struct RunsView: View {
         } head: {
             BigTitle("Corse").padding(.horizontal, 20)
         } content: {
-            Loaded(value: engine.runs, error: engine.message) { await engine.sync() } content: { runs in
-                if runs.isEmpty { EmptyCard() } else {
+            Loaded(value: engine.log, error: engine.message) { await engine.sync() } content: { log in
+                if log.runs.isEmpty { EmptyCard() } else {
                     Button { web = WebPage(title: "Analisi", path: "analysis") } label: {
                         Row(icon: "chart.xyaxis.line", title: "Analisi completa", text: "Andamento, cuore, potenza e percorso. Da computer rende di più")
                     }
                     .buttonStyle(Press())
                 }
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(months.enumerated()), id: \.element.id) { i, month in
-                        if i == 0 {
-                            HStack { SectionTitle(month.id); Spacer(); Text("\(month.runs.count) \(month.runs.count == 1 ? "corsa" : "corse")").foregroundStyle(Color.muted) }
+                    ForEach(log.months) { month in
+                        if month.id == log.months.first?.id {
+                            HStack { SectionTitle(month.name); Spacer(); Text("\(month.runs.count) \(month.runs.count == 1 ? "corsa" : "corse")").foregroundStyle(Color.muted) }
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 CountUp(value: month.km, format: Format.km).font(.display(92)).kerning(-2)
                                 Text("km").font(.displayBold(30)).foregroundStyle(Color.muted)
                             }
                             .accessibilityElement(children: .combine)
                         } else {
-                            HStack { SectionTitle(month.id); Spacer(); Text("\(Format.km(month.km)) km").foregroundStyle(Color.muted) }.padding(.top, 16)
+                            HStack { SectionTitle(month.name); Spacer(); Text("\(Format.km(month.km)) km").foregroundStyle(Color.muted) }.padding(.top, 16)
                         }
                         ForEach(month.runs) { run in NavigationLink(value: run) { RunRow(run: run) }.buttonStyle(Press()) }
                     }

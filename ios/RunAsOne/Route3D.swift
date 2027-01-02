@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 /// Percorso in 3D: si disegna, ruota da solo e si gira col dito. L'altezza del muro è la quota vera, se c'è.
@@ -92,9 +93,31 @@ final class Route3D {
     }
 }
 
+/// Il punto scelto sul grafico. Vive fuori dalla pagina: spostare il dito ridisegna solo chi lo segue.
+@Observable
+final class Scrub {
+    private(set) var km: Double?
+    /// Lo stesso valore per chi lo scrive soltanto.
+    @ObservationIgnored private(set) var last: Double?
+    func move(_ to: Double?) {
+        last = to
+        if km != to { km = to }
+    }
+}
+
+/// Un fotogramma ogni sessantesimo; la metà quando si risparmia batteria o il telefono scotta.
+enum Motion {
+    static var frame: Double {
+        let info = ProcessInfo.processInfo
+        return info.isLowPowerModeEnabled || info.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? 1.0 / 30 : 1.0 / 60
+    }
+}
+
 struct RouteView: View {
     let route: Route3D
-    var mark: Double?
+    /// Il dito sul grafico, e quanto è lunga la corsa.
+    var scrub: Scrub?
+    var km = 1.0
     var tint: [Double] = []
     var high = rgb(0xff4b2b)
     var hidden = false
@@ -105,7 +128,8 @@ struct RouteView: View {
     @State private var turns = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: still || hidden || !onScreen || phase != .active)) { time in
+        let mark = scrub?.km.map { $0 / max(km, 0.01) }
+        TimelineView(.animation(minimumInterval: Motion.frame, paused: still || hidden || !onScreen || phase != .active)) { time in
             Canvas { ctx, size in
                 _ = turns
                 route.still = still
@@ -128,7 +152,7 @@ struct RouteView: View {
 }
 
 /// Miniatura della forma del percorso.
-struct RouteGlyph: View {
+struct RouteGlyph: View, Equatable {
     let points: [[Double]]?
     let seed: Int
     private static let tiles = [(0xc4566f, 0x3a2a6e), (0x2f8287, 0x0e3d42), (0xf08d62, 0xa5607f), (0x1673bd, 0x0e3d42)]

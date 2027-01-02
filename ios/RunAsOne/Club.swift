@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UserNotifications
 
@@ -65,13 +66,17 @@ struct RoutePath: Codable, Identifiable {
     let distance, elevationGain: Double?
     let user: Author?
 
+    private static let traces = Memo<String, [[Double]]>()
+    /// La traccia, aperta una volta sola.
+    var points: [[Double]]? { summaryPolyline.map { line in Self.traces.get(line) { decodePolyline(line) } } }
+
     var facts: String {
         [distance.map { "\(Format.km($0 / 1000)) km" }, elevationGain.map { "\(Format.number($0)) m di salita" }].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
-struct Invite: Codable, Identifiable { struct Team: Codable { let name: String }; let id: Int; let team: Team }
-struct Notice: Codable, Identifiable {
+struct Invite: Codable, Identifiable, Equatable { struct Team: Codable, Equatable { let name: String }; let id: Int; let team: Team }
+struct Notice: Codable, Identifiable, Equatable {
     let id, teamId: Int
     let teamImageUrl: String?
     let message, createdAt: String
@@ -87,18 +92,19 @@ enum Place: Hashable {
 
 /// Squadre, calendario, inviti e notifiche: ciò che serve a più schermate insieme.
 @MainActor
-final class Club: ObservableObject {
+@Observable
+final class Club {
     static let shared = Club()
 
-    @Published private(set) var me: Me?
-    @Published private(set) var teams: [TeamSummary]?
-    @Published private(set) var calendar: [Event]?
-    @Published private(set) var items: [Item]?
-    @Published private(set) var invites: [Invite] = []
-    @Published private(set) var notices: [Notice]?
-    @Published private(set) var error: String?
+    private(set) var me: Me?
+    private(set) var teams: [TeamSummary]?
+    private(set) var calendar: [Event]?
+    private(set) var items: [Item]?
+    private(set) var invites: [Invite] = []
+    private(set) var notices: [Notice]?
+    private(set) var error: String?
 
-    private let cache = Cache()
+    @ObservationIgnored private let cache = Cache()
     private var engine: SyncEngine { .shared }
     var unread: Int { notices?.filter { !$0.isRead }.count ?? 0 }
 
@@ -127,8 +133,14 @@ final class Club: ObservableObject {
             async let notices: [Notice] = fetch("notifications/")
             let all = try await (me, teams, calendar, items, invites, notices)
             guard engine.step == .home, engine.profile?.userId == who else { return }
-            (self.me, self.teams, self.calendar, self.items, self.invites, self.notices) = all
-            error = nil
+            // Si tocca solo ciò che è cambiato: il resto delle pagine non si ridisegna
+            if self.me != all.0 { self.me = all.0 }
+            if self.teams != all.1 { self.teams = all.1 }
+            if self.calendar != all.2 { self.calendar = all.2 }
+            if self.items != all.3 { self.items = all.3 }
+            if self.invites != all.4 { self.invites = all.4 }
+            if self.notices != all.5 { self.notices = all.5 }
+            if error != nil { error = nil }
             await alert()
         } catch is CancellationError {
         } catch {

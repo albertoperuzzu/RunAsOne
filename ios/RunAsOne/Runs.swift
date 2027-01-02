@@ -53,14 +53,53 @@ struct RunDetail: Codable {
     let polyline: String?
 }
 
+/// Lo storico già contato. Si prepara una volta quando cambiano le corse: disegnare una pagina non deve
+/// mai rileggere centinaia di date.
+struct RunLog {
+    struct Month: Identifiable { let id: String; let name: String; var runs: [Run]; var km = 0.0 }
+
+    /// Dalla più recente.
+    let runs: [Run]
+    let months: [Month]
+    /// Corse a piedi per giorno, "2027-01-02".
+    private let days: [String: [Run]]
+    /// Km a piedi per settimana, indicata dal suo lunedì.
+    private let weeks: [String: Double]
+
+    init(_ found: [Run]) {
+        runs = found.sorted { $0.date > $1.date }
+        var months: [Month] = [], days: [String: [Run]] = [:], weeks: [String: Double] = [:]
+        for run in runs {
+            let id = String(run.date.prefix(7))
+            if months.last?.id != id { months.append(Month(id: id, name: Dates.text(run.day, "LLLL yyyy").capitalizedFirst, runs: [])) }
+            months[months.count - 1].runs.append(run)
+            if run.onFoot {
+                months[months.count - 1].km += run.km
+                days[String(run.date.prefix(10)), default: []].append(run)
+            }
+        }
+        for (_, runs) in days { weeks[Dates.iso(Dates.monday(runs[0].day)), default: 0] += runs.reduce(0) { $0 + $1.km } }
+        self.months = months
+        self.days = days
+        self.weeks = weeks
+    }
+
+    func on(_ day: Date) -> [Run] { days[Dates.iso(day)] ?? [] }
+    func km(weekOf monday: Date) -> Double { weeks[Dates.iso(monday)] ?? 0 }
+
+    /// Fuori dal thread dello schermo.
+    static func read(_ data: Data) async throws -> RunLog { RunLog(try Cache.decoder.decode([Run].self, from: data)) }
+}
+
 /// Copia locale di ciò che sta su RunAsOne: l'app si apre piena anche senza rete.
 /// Sono dati di salute: restano sul telefono e fuori dal backup iCloud.
 struct Cache {
     private let folder = URL.applicationSupportDirectory.appending(path: "corse")
 
     func read<T: Decodable>(_ name: String, as type: T.Type = T.self) -> T? {
-        (try? Data(contentsOf: folder.appending(path: name))).flatMap { try? Self.decoder.decode(T.self, from: $0) }
+        data(name).flatMap { try? Self.decoder.decode(T.self, from: $0) }
     }
+    func data(_ name: String) -> Data? { try? Data(contentsOf: folder.appending(path: name)) }
     func write(_ data: Data, _ name: String) {
         var folder = folder, values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -77,27 +116,60 @@ struct Cache {
     }()
 }
 
+/// Valori già calcolati, leggibili da ogni thread.
+final class Memo<Key: Hashable, Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var found: [Key: Value] = [:]
+
+    func get(_ key: Key, _ make: () -> Value) -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        if let value = found[key] { return value }
+        let value = make()
+        found[key] = value
+        return value
+    }
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        found = [:]
+    }
+}
+
 enum Dates {
     static let italian = Locale(identifier: "it_IT")
-    static var calendar: Calendar {
+    static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = italian
         calendar.firstWeekday = 2
+        calendar.timeZone = .autoupdatingCurrent
         return calendar
-    }
+    }()
     fileprivate static let reader: DateFormatter = {
         let reader = DateFormatter()
         reader.locale = Locale(identifier: "en_US_POSIX")
+        reader.timeZone = .autoupdatingCurrent
         reader.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return reader
     }()
-    static func parse(_ iso: String) -> Date { reader.date(from: String(iso.prefix(19))) ?? .distantPast }
+    /// Leggere una data costa caro e le stesse tornano di continuo: si leggono una volta sola.
+    private static let known: Memo<String, Date> = {
+        let known = Memo<String, Date>()
+        NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil) { _ in known.clear() }
+        return known
+    }()
+    private static let writers = Memo<String, DateFormatter>()
+
+    static func parse(_ iso: String) -> Date { known.get(iso) { reader.date(from: String(iso.prefix(19))) ?? .distantPast } }
 
     static func text(_ date: Date, _ format: String) -> String {
-        let writer = DateFormatter()
-        writer.locale = italian
-        writer.dateFormat = format
-        return writer.string(from: date)
+        writers.get(format) {
+            let writer = DateFormatter()
+            writer.locale = italian
+            writer.timeZone = .autoupdatingCurrent
+            writer.dateFormat = format
+            return writer
+        }.string(from: date)
     }
     static func monday(_ date: Date) -> Date { calendar.dateInterval(of: .weekOfYear, for: date)!.start }
     static func add(_ days: Int, to date: Date) -> Date { calendar.date(byAdding: .day, value: days, to: date)! }

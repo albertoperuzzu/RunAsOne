@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct TeamsView: View {
-    @EnvironmentObject private var club: Club
-    @EnvironmentObject private var router: Router
+    @Environment(Club.self) private var club
+    @Environment(Router.self) private var router
     @State private var creating = false
 
     var body: some View {
@@ -78,7 +78,7 @@ struct TeamForm: View {
 }
 
 struct TeamView: View {
-    @EnvironmentObject private var club: Club
+    @Environment(Club.self) private var club
     let id: Int
     @StateObject private var team: Feed<Team>
     @StateObject private var next: Feed<[Event]>

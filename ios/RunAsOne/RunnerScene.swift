@@ -332,13 +332,50 @@ final class RunnerScene {
         }
     }
 
-    private func layer(_ g: inout Pen, _ size: CGSize, _ base: Double, _ off: Double, _ k: Int, _ color: RGB, _ low: RGB) {
-        g.begin()
-        g.move(-4, size.height)
-        for x in stride(from: -4, through: size.width + 6, by: 4) { g.line(x, base - ridge(x + off, k)) }
-        g.line(size.width + 6, size.height)
-        g.close()
-        g.fill(Self.vertical(base - 90, base + 46, [(color, 1, 0), (low, 1, 1)]))
+    /// Un pezzo di paesaggio già disegnato, più largo dello schermo: si sposta, e si rifà solo quando finisce.
+    private struct Strip { var from = 0.0, to = -1.0, path = Path() }
+    private var hills = Array(repeating: Strip(), count: 4)
+    private var snow = Strip()
+
+    private func strip(_ old: Strip, _ off: Double, _ W: Double, _ make: (_ from: Double, _ to: Double) -> Path) -> Strip {
+        if old.from <= off - 4, old.to >= off + W + 6 { return old }
+        let from = ((off - 8) / 12).rounded(.down) * 12, to = from + W + 640  // passo fisso: il profilo non trema quando si rifà
+        return Strip(from: from, to: to, path: make(from, to))
+    }
+
+    /// Quota zero sulla linea di base; il fondo scende oltre la strada, che poi lo copre.
+    private func layer(_ g: inout Pen, _ W: Double, _ base: Double, _ off: Double, _ k: Int, _ color: RGB, _ low: RGB) {
+        hills[k] = strip(hills[k], off, W) { from, to in
+            var path = Path()
+            path.move(to: CGPoint(x: from, y: 400))
+            for x in stride(from: from, through: to, by: 4) { path.addLine(to: CGPoint(x: x, y: -ridge(x, k))) }
+            path.addLine(to: CGPoint(x: to, y: 400))
+            path.closeSubpath()
+            return path
+        }
+        g.save()
+        g.translate(-off, base)
+        g.fill(hills[k].path, Self.vertical(-90, 46, [(color, 1, 0), (low, 1, 1)]))
+        g.restore()
+    }
+
+    /// Neve sulle cime.
+    private func peaks(_ g: inout Pen, _ W: Double, _ base: Double, _ off: Double, _ color: RGB) {
+        snow = strip(snow, off, W) { from, to in
+            var path = Path(), under: [CGPoint] = []
+            for x in stride(from: from, through: to, by: 3) {
+                let r = ridge(x, 0), low = 74 + 7 * sin(x * 0.33) + 4 * sin(x * 0.81), top = CGPoint(x: x, y: -r)
+                if path.isEmpty { path.move(to: top) } else { path.addLine(to: top) }
+                under.append(CGPoint(x: x, y: -min(r, low)))
+            }
+            for p in under.reversed() { path.addLine(to: p) }
+            path.closeSubpath()
+            return path
+        }
+        g.save()
+        g.translate(-off, base)
+        g.fill(snow.path, .color(Color(color, 0.92)))
+        g.restore()
     }
 
     private static func vertical(_ y0: Double, _ y1: Double, _ stops: [(RGB, Double, Double)]) -> GraphicsContext.Shading {
@@ -442,23 +479,11 @@ final class RunnerScene {
                 g.stroke(mix(pal.tree, pal.mid, 0.25), 1 - night * 2, width: 1.6)
             }
         }
-        layer(&g, size, H * 0.69, dist * 0.05, 0, pal.m1, mix(pal.m1, pal.low, 0.55))
-        do {  // neve sulle cime
-            let base = H * 0.69, off = dist * 0.05
-            var under: [CGPoint] = []
-            g.begin()
-            for x in stride(from: -4, through: W + 6, by: 3) {
-                let r = ridge(x + off, 0), low = 74 + 7 * sin((x + off) * 0.33) + 4 * sin((x + off) * 0.81)
-                g.line(x, base - r)
-                under.append(CGPoint(x: x, y: base - min(r, low)))
-            }
-            for p in under.reversed() { g.line(p.x, p.y) }
-            g.close()
-            g.fill(mix(pal.m1, pal.sun, 0.62 - night * 0.47), 0.92)
-        }
-        layer(&g, size, H * 0.725, dist * 0.11, 1, pal.m2, mix(pal.m2, pal.low, 0.3))
-        layer(&g, size, H * 0.765, dist * 0.24, 2, pal.m3, mix(pal.m3, pal.hill, 0.5))
-        layer(&g, size, H * 0.805, dist * 0.42, 3, pal.hill, pal.tree)
+        layer(&g, W, H * 0.69, dist * 0.05, 0, pal.m1, mix(pal.m1, pal.low, 0.55))
+        peaks(&g, W, H * 0.69, dist * 0.05, mix(pal.m1, pal.sun, 0.62 - night * 0.47))
+        layer(&g, W, H * 0.725, dist * 0.11, 1, pal.m2, mix(pal.m2, pal.low, 0.3))
+        layer(&g, W, H * 0.765, dist * 0.24, 2, pal.m3, mix(pal.m3, pal.hill, 0.5))
+        layer(&g, W, H * 0.805, dist * 0.42, 3, pal.hill, pal.tree)
         do {
             let off = dist * 0.42, cell = 58.0, a = ((off - 80) / cell).rounded(.down)
             for i in stride(from: a, to: a + W / cell + 4, by: 1) where hash(i + 7) > 0.3 {
@@ -557,8 +582,8 @@ struct RunnerView: View {
     private var paused: Bool { hidden || still || !onScreen || phase != .active }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: paused)) { time in
-            Canvas { ctx, size in
+        TimelineView(.animation(minimumInterval: Motion.frame, paused: paused)) { time in
+            Canvas(opaque: true) { ctx, size in
                 scene.still = still
                 scene.draw(ctx, size, at: time.date)
             }

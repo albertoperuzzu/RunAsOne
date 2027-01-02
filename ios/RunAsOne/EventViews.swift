@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct EventView: View {
-    @EnvironmentObject private var club: Club
+    @Environment(Club.self) private var club
     @Environment(\.dismiss) private var dismiss
     let team: Int
     let id: Int
@@ -166,8 +166,8 @@ struct RouteBox: View {
 
 /// Crea o modifica un'uscita. L'anteprima cambia luce con la data e l'ora scelte.
 struct EventForm: View {
-    @EnvironmentObject private var club: Club
-    @EnvironmentObject private var router: Router
+    @Environment(Club.self) private var club
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     let teams: [TeamSummary]
     let fixed: Int?

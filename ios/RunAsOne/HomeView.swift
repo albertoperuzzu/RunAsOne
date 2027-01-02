@@ -1,9 +1,9 @@
 import SwiftUI
 
 struct HomeView: View {
-    @EnvironmentObject private var engine: SyncEngine
-    @EnvironmentObject private var club: Club
-    @EnvironmentObject private var router: Router
+    @Environment(SyncEngine.self) private var engine
+    @Environment(Club.self) private var club
+    @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var scene: RunnerScene?
     @State private var heroGone = false
@@ -21,10 +21,10 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 hero
                 Sheet {
-                    status
+                    SyncStatus()
                     ForEach(club.invites) { InviteBib(invite: $0) }
-                    if let runs = engine.runs {
-                        if runs.isEmpty { if engine.sending == nil, engine.lastSync != nil { EmptyCard() } } else { content(runs) }
+                    if let log = engine.log {
+                        if log.runs.isEmpty { if engine.sending == nil, engine.lastSync != nil { EmptyCard() } } else { content(log) }
                     } else if engine.message == nil {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 160)
                     }
@@ -139,7 +139,7 @@ struct HomeView: View {
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(engine.profile?.nickname.map { "Ciao \($0)" } ?? "Ciao").font(.callout.weight(.semibold)).shadow(color: .black.opacity(0.25), radius: 4)
-            BigTitle(headline, size: 64).contentTransition(.opacity).animation(.default, value: headline)
+            Headline()
             if let teams = club.teams, club.calendar != nil {
                 Button { if teams.isEmpty { creating = true } else { proposing = true } } label: {
                     Text(teams.isEmpty ? "Crea la tua squadra" : "Proponi un'uscita").font(.subheadline.bold()).foregroundStyle(Color.ink)
@@ -151,46 +151,15 @@ struct HomeView: View {
         .padding(.horizontal, 20)
     }
 
-    private var headline: String {
-        if engine.sending != nil { return "Arrivano le corse" }
-        if let last = engine.runs?.first, Dates.calendar.isDateInToday(last.day) { return "Corsa fatta" }
-        return club.teams?.isEmpty == true ? "Manca la squadra" : "Chi propone?"
-    }
-
-    // MARK: Stato
-
-    @ViewBuilder private var status: some View {
-        if let sending = engine.sending {
-            Card(spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Porto le corse su RunAsOne").font(.headline)
-                    Spacer()
-                    Text("\(sending.done) di \(sending.total)").font(.subheadline.monospacedDigit()).foregroundStyle(Color.muted)
-                }
-                ProgressView(value: Double(sending.done), total: Double(max(sending.total, 1))).tint(Color.hot)
-                    .animation(.easeOut, value: sending.done)
-                if sending.total > 2 {
-                    Text("Tieni l'app aperta finché finisce: a telefono bloccato Salute non si legge.")
-                        .font(.footnote).foregroundStyle(Color.muted)
-                }
-            }
-        } else if let message = engine.message ?? club.error {
-            Card(spacing: 6) {
-                Label(message, systemImage: "wifi.exclamationmark").font(.subheadline.weight(.medium))
-                Button("Riprova adesso") { Task { await engine.refresh() } }.font(.subheadline.bold()).frame(minHeight: 44)
-            }
-        }
-    }
-
     // MARK: Corse e squadre
 
-    @ViewBuilder private func content(_ runs: [Run]) -> some View {
-        WeekView(runs: runs) { router.push($0) }
-        if let last = runs.first {
+    @ViewBuilder private func content(_ log: RunLog) -> some View {
+        WeekView(log: log) { router.push($0) }
+        if let last = log.runs.first {
             NavigationLink(value: last) { RunRow(run: last, dark: true, caption: "Ultima corsa, \(Dates.name(last.day).lowercased())") }
                 .buttonStyle(Press())
         }
-        TrendView(runs: runs)
+        TrendView(log: log)
     }
 
     private func strip(_ teams: [TeamSummary]) -> some View {
@@ -217,9 +186,53 @@ struct HomeView: View {
     }
 }
 
+private struct Headline: View {
+    @Environment(SyncEngine.self) private var engine
+    @Environment(Club.self) private var club
+
+    var body: some View {
+        let text = text
+        BigTitle(text, size: 64).contentTransition(.opacity).animation(.default, value: text)
+    }
+    private var text: String {
+        if engine.sending != nil { return "Arrivano le corse" }
+        if let last = engine.runs?.first, Dates.calendar.isDateInToday(last.day) { return "Corsa fatta" }
+        return club.teams?.isEmpty == true ? "Manca la squadra" : "Chi propone?"
+    }
+}
+
+/// Cambia a ogni corsa inviata: sta per conto suo, così il resto della Home non si ridisegna.
+private struct SyncStatus: View {
+    @Environment(SyncEngine.self) private var engine
+    @Environment(Club.self) private var club
+
+    var body: some View {
+        if let sending = engine.sending {
+            Card(spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Porto le corse su RunAsOne").font(.headline)
+                    Spacer()
+                    Text("\(sending.done) di \(sending.total)").font(.subheadline.monospacedDigit()).foregroundStyle(Color.muted)
+                }
+                ProgressView(value: Double(sending.done), total: Double(max(sending.total, 1))).tint(Color.hot)
+                    .animation(.easeOut, value: sending.done)
+                if sending.total > 2 {
+                    Text("Tieni l'app aperta finché finisce: a telefono bloccato Salute non si legge.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                }
+            }
+        } else if let message = engine.message ?? club.error {
+            Card(spacing: 6) {
+                Label(message, systemImage: "wifi.exclamationmark").font(.subheadline.weight(.medium))
+                Button("Riprova adesso") { Task { await engine.refresh() } }.font(.subheadline.bold()).frame(minHeight: 44)
+            }
+        }
+    }
+}
+
 /// Invito a una squadra: un pettorale da prendere o lasciare.
 struct InviteBib: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     let invite: Invite
     @State private var busy = false
     @State private var error: String?
@@ -270,14 +283,14 @@ struct EmptyCard: View {
 }
 
 struct RunRow: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     let run: Run
     var dark = false
     var caption: String?
 
     var body: some View {
         HStack(spacing: 14) {
-            RouteGlyph(points: engine.routes[run.id], seed: run.id)
+            RouteGlyph(points: engine.routes[run.id], seed: run.id).equatable()
             VStack(alignment: .leading, spacing: 1) {
                 Text(caption ?? Dates.name(run.day)).font(.footnote).foregroundStyle(dark ? .white.opacity(0.7) : Color.muted)
                 Text(run.name).font(.headline).lineLimit(1)
@@ -304,7 +317,7 @@ struct RunRow: View {
 
 /// I km giorno per giorno, con le frecce per tornare indietro.
 private struct WeekView: View {
-    let runs: [Run]
+    let log: RunLog
     let open: (Run) -> Void
     @State private var back = 0
     @State private var grown = false
@@ -318,7 +331,7 @@ private struct WeekView: View {
         let start = start
         let days = (0..<7).map { i in
             let date = Dates.add(i, to: start)
-            return Day(id: i, date: date, runs: runs.filter { $0.onFoot && Dates.calendar.isDate($0.day, inSameDayAs: date) })
+            return Day(id: i, date: date, runs: log.on(date))
         }
         let total = days.reduce(0) { $0 + $1.km }, top = max(1, days.map(\.km).max() ?? 1)
         VStack(alignment: .leading, spacing: 6) {
@@ -329,7 +342,7 @@ private struct WeekView: View {
                         .font(.subheadline).foregroundStyle(Color.muted)
                 }
                 Spacer()
-                RoundArrow(icon: "chevron.left", label: "Settimana precedente", off: start <= Dates.monday(runs.last?.day ?? Date())) { back += 1 }
+                RoundArrow(icon: "chevron.left", label: "Settimana precedente", off: start <= Dates.monday(log.runs.last?.day ?? Date())) { back += 1 }
                 RoundArrow(icon: "chevron.right", label: "Settimana successiva", off: back == 0) { back -= 1 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -377,14 +390,14 @@ private struct WeekView: View {
 
 /// Dodici settimane a colpo d'occhio. Si tocca una barra per leggerla.
 private struct TrendView: View {
-    let runs: [Run]
+    let log: RunLog
     @State private var picked: Int?
 
     var body: some View {
         let this = Dates.monday(Date())
         let weeks = (0..<12).map { i -> (start: Date, km: Double) in
-            let start = Dates.add(-7 * (11 - i), to: this), end = Dates.add(7, to: start)
-            return (start, runs.filter { $0.onFoot && $0.day >= start && $0.day < end }.reduce(0) { $0 + $1.km })
+            let start = Dates.add(-7 * (11 - i), to: this)
+            return (start, log.km(weekOf: start))
         }
         let top = max(1, weeks.map(\.km).max() ?? 1), past = weeks.dropLast().map(\.km)
         // La settimana in corso è a metà: non entra nella media

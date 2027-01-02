@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Uscite delle squadre, gare e promemoria. Si tocca un giorno per aggiungere.
 struct CalendarView: View {
-    @EnvironmentObject private var club: Club
+    @Environment(Club.self) private var club
     /// Mesi avanti rispetto a questo.
     @State private var ahead = 0
     @State private var adding: Adding?
@@ -187,7 +187,7 @@ enum AddKind: String, CaseIterable, Identifiable {
 
 /// Un solo foglio per aggiungere uscita, gara o promemoria.
 private struct AddSheet: View {
-    @EnvironmentObject private var club: Club
+    @Environment(Club.self) private var club
     let date: Date?
     @State private var kind = AddKind.event
 

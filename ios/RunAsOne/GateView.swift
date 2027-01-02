@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
 
     var body: some View {
         ZStack {
@@ -18,7 +18,7 @@ struct RootView: View {
 
 /// Ingresso e accesso: un'unica scena, che cambia luce quando si passa dall'uno all'altro.
 struct GateView: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var scene = RunnerScene(light: lightFor(Date()), ids: [1, 2, 3, 4, 5], foot: 250)
     @State private var signing = false
@@ -109,7 +109,7 @@ struct GateView: View {
 
 /// Pettorale appuntato con quattro spille: qui si scrivono email e password.
 private struct LoginBib: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     @Binding var creating: Bool
     let leaving: Bool
     let onEnter: () async -> Void
@@ -235,7 +235,7 @@ private struct LoginBib: View {
 }
 
 struct ConsentView: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     @State private var busy = false
     @State private var scene: RunnerScene?
 

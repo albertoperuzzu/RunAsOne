@@ -67,8 +67,7 @@ struct GlassIcon: View {
     var body: some View {
         Image(systemName: name).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
             .frame(width: 46, height: 46)
-            .background(.ultraThinMaterial.opacity(0.5), in: .circle)
-            .background(.white.opacity(0.16), in: .circle)
+            .background(.white.opacity(0.22), in: .circle)  // niente sfocatura: sopra la scena andrebbe rifatta a ogni fotogramma
             .overlay(Circle().stroke(.white.opacity(0.4)))
             .contentShape(.circle)
     }

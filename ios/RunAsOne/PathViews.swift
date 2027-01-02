@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PathsView: View {
-    @EnvironmentObject private var club: Club
+    @Environment(Club.self) private var club
     @StateObject private var feed = Feed<[RoutePath]>("paths/")
     @State private var open: RoutePath?
     @State private var adding = false
@@ -31,7 +31,7 @@ struct PathsView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Carica percorso", systemImage: "plus") { adding = true } } }
         .onAppear { Task { await feed.load() } }
         .onChange(of: paths?.first { $0.summaryPolyline != nil }?.id) {
-            let points = paths?.first { $0.summaryPolyline != nil }?.summaryPolyline.map(decodePolyline) ?? []
+            let points = paths?.first { $0.summaryPolyline != nil }?.points ?? []
             route = points.count > 1 ? Route3D(lat: points.map { $0[0] }, lng: points.map { $0[1] }) : nil
         }
         .sheet(item: $open, onDismiss: { Task { await feed.load() } }) { PathSheet(path: $0, canDelete: true) }
@@ -43,7 +43,7 @@ struct PathRow: View {
     let path: RoutePath
     var body: some View {
         HStack(spacing: 14) {
-            RouteGlyph(points: path.summaryPolyline.map(decodePolyline), seed: path.id)
+            RouteGlyph(points: path.points, seed: path.id).equatable()
             VStack(alignment: .leading, spacing: 1) {
                 Text(path.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
                 Text(path.facts).font(.subheadline).foregroundStyle(Color.muted)

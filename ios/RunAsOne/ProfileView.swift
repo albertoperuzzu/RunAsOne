@@ -3,8 +3,8 @@ import SwiftUI
 import UserNotifications
 
 struct ProfileView: View {
-    @EnvironmentObject private var engine: SyncEngine
-    @EnvironmentObject private var club: Club
+    @Environment(SyncEngine.self) private var engine
+    @Environment(Club.self) private var club
     @Environment(\.dismiss) private var dismiss
     @State private var editing: EditField.Kind?
     @State private var leaving = false
@@ -192,8 +192,8 @@ private struct AlertsSection: View {
 }
 
 struct NoticesView: View {
-    @EnvironmentObject private var club: Club
-    @EnvironmentObject private var router: Router
+    @Environment(Club.self) private var club
+    @Environment(Router.self) private var router
     @State private var canAsk = false
 
     var body: some View {

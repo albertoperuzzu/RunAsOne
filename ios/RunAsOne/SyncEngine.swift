@@ -1,44 +1,47 @@
 import HealthKit
+import Observation
 import SwiftUI
 
 /// Tiene allineati Salute e RunAsOne. `sync()` si può chiamare quando si vuole: manda solo ciò che manca.
 @MainActor
-final class SyncEngine: ObservableObject {
+@Observable
+final class SyncEngine {
     static let shared = SyncEngine()
 
     enum Step { case login, consent, home }
 
-    @Published private(set) var step: Step
+    private(set) var step: Step
     /// Chi è entrato. Nil solo per un attimo dopo l'aggiornamento dalla prima versione.
-    @Published private(set) var profile: API.Profile?
+    private(set) var profile: API.Profile?
     /// Corse nuove da mandare in questo giro.
-    @Published private(set) var sending: (done: Int, total: Int)?
-    @Published private(set) var lastSync: Date?
-    @Published private(set) var message: String?
+    private(set) var sending: (done: Int, total: Int)?
+    private(set) var lastSync: Date?
+    private(set) var message: String?
     /// Quante corse di questo telefono sono su RunAsOne.
-    @Published private(set) var sentCount = 0
+    private(set) var sentCount = 0
     /// Già presenti da un'altra fonte, per esempio Garmin.
-    @Published private(set) var skippedCount = 0
+    private(set) var skippedCount = 0
     /// Che il server non ha saputo leggere.
-    @Published private(set) var rejectedCount = 0
+    private(set) var rejectedCount = 0
     /// Cresce quando arriva almeno una corsa nuova: la squadra festeggia.
-    @Published private(set) var arrivals = 0
+    private(set) var arrivals = 0
 
     /// Le corse su RunAsOne, dalla più recente. Nil finché non si sa.
-    @Published private(set) var runs: [Run]?
-    @Published private(set) var routes: [Int: [[Double]]] = [:]
+    private(set) var log: RunLog?
+    var runs: [Run]? { log?.runs }
+    private(set) var routes: [Int: [[Double]]] = [:]
 
-    let api = API()
-    private let health = Health()
-    private let cache = Cache()
-    private let defaults = UserDefaults.standard
-    private var observers: [HKObserverQuery] = []
-    private var running: Task<Void, Never>?
-    private var again = false
-    private var asked: Set<Int> = []
+    @ObservationIgnored let api = API()
+    @ObservationIgnored private let health = Health()
+    @ObservationIgnored private let cache = Cache()
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private var observers: [HKObserverQuery] = []
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var asked: Set<Int> = []
 
     /// L'orologio consegna percorso e battito anche ore dopo: le corse recenti si ricontrollano.
-    private let recheck: TimeInterval = 48 * 3600
+    @ObservationIgnored private let recheck: TimeInterval = 48 * 3600
 
     /// Cosa è già stato mandato, per UUID della corsa.
     private struct Sent: Codable {
@@ -46,20 +49,38 @@ final class SyncEngine: ObservableObject {
         var size: Int
         var state: State
     }
-    private var sent: [String: Sent] = [:] {
-        didSet {
-            sentCount = sent.values.filter { $0.state == .saved }.count
-            skippedCount = sent.values.filter { $0.state == .skipped }.count
-            rejectedCount = sent.values.filter { $0.state == .rejected }.count
+    @ObservationIgnored private var sent: [String: Sent] = [:]
+    /// Ultima risposta del server: se è identica non c'è nulla da ridisegnare.
+    @ObservationIgnored private var lastRuns: Data?
+    @ObservationIgnored private var savingRoutes: Task<Void, Never>?
+
+    private func count() {
+        var saved = 0, skipped = 0, rejected = 0
+        for one in sent.values {
+            switch one.state {
+            case .saved: saved += 1
+            case .skipped: skipped += 1
+            case .rejected: rejected += 1
+            }
         }
+        if saved != sentCount { sentCount = saved }
+        if skipped != skippedCount { skippedCount = skipped }
+        if rejected != rejectedCount { rejectedCount = rejected }
     }
     private func keepSent() {
+        count()
         // Per account: chi entra con un altro profilo riparte da capo, chi rientra con il suo no
         if let id = profile?.userId { defaults.set(try? JSONEncoder().encode(sent), forKey: "sent.\(id)") }
     }
     private func loadSent() {
         sent = profile.flatMap { defaults.data(forKey: "sent.\($0.userId)") }
             .flatMap { try? JSONDecoder().decode([String: Sent].self, from: $0) } ?? [:]
+        // La prima versione teneva un elenco solo, di chi era entrato: quelle corse sono già sul server
+        if let id = profile?.userId, let old = defaults.dictionary(forKey: "sent") as? [String: Int] {
+            sent.merge(old.mapValues { Sent(size: $0, state: .saved) }) { mine, _ in mine }
+            defaults.removeObject(forKey: "sent")
+            defaults.set(try? JSONEncoder().encode(sent), forKey: "sent.\(id)")
+        }
         // Con una versione nuova si ritenta ciò che il server non aveva voluto
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
         if defaults.string(forKey: "build") != build {
@@ -67,6 +88,7 @@ final class SyncEngine: ObservableObject {
             defaults.set(build, forKey: "build")
             keepSent()
         }
+        count()
     }
 
     private init() {
@@ -81,10 +103,17 @@ final class SyncEngine: ObservableObject {
         guard step == .login, defaults.bool(forKey: "signedIn") else { return }
         profile = defaults.data(forKey: "profile").flatMap { try? JSONDecoder().decode(API.Profile.self, from: $0) }
         lastSync = defaults.object(forKey: "lastSync") as? Date
-        runs = cache.read("corse.json", as: [Run].self).map(Self.newestFirst)
-        routes = cache.read("percorsi.json") ?? [:]
+        log = cache.read("corse.json", as: [Run].self).map { RunLog($0) }
+        Task { await restoreRoutes() }
         loadSent()
         step = defaults.bool(forKey: "healthAsked") ? .home : .consent
+    }
+
+    /// Le tracce pesano: si leggono ad app già aperta.
+    private func restoreRoutes() async {
+        let who = profile, cache = cache
+        let found = await Task.detached { cache.data("percorsi.json").flatMap { try? JSONDecoder().decode([Int: [[Double]]].self, from: $0) } }.value
+        if let found, who == profile, step != .login { routes.merge(found) { mine, _ in mine } }
     }
 
     func start() {
@@ -176,11 +205,15 @@ final class SyncEngine: ObservableObject {
 
     /// Toglie dal telefono i dati di chi è uscito.
     private func forget() {
+        savingRoutes?.cancel()
         cache.clear()
-        runs = nil
+        log = nil
+        lastRuns = nil
         routes = [:]
         asked = []
         sent = [:]
+        count()
+        defaults.removeObject(forKey: "sent")
         lastSync = nil
         defaults.removeObject(forKey: "lastSync")
     }
@@ -251,7 +284,8 @@ final class SyncEngine: ObservableObject {
     }
 
     private func pass() async {
-        var fresh = 0
+        var fresh = 0, unsaved = 0
+        defer { if unsaved > 0 { keepSent() } }
         do {
             if let who = try await api.renew(force: profile == nil) {
                 let first = profile == nil
@@ -283,11 +317,15 @@ final class SyncEngine: ObservableObject {
                         // Una corsa illeggibile non blocca le altre e non si ritenta all'infinito
                         sent[id] = Sent(size: payload.size, state: .rejected)
                     }
-                    keepSent()
+                    unsaved += 1
+                    if unsaved == 10 {
+                        keepSent()
+                        unsaved = 0
+                    }
                 }
                 if before == nil { done += 1 }
                 // Durante lo storico l'elenco si riempie sotto gli occhi
-                if fresh > 0, done % 10 == 0, done < new { await reload() }
+                if fresh > 0, done % 20 == 0, done < new { await reload() }
             }
             lastSync = Date()
             defaults.set(lastSync, forKey: "lastSync")
@@ -310,16 +348,16 @@ final class SyncEngine: ObservableObject {
 
     // MARK: - Lettura
 
-    private static func newestFirst(_ runs: [Run]) -> [Run] { runs.sorted { $0.date > $1.date } }
-
     private func reload() async {
         let who = profile
         do {
             let data = try await api.call("GET", "analysis/activities")
-            let found = try Cache.decoder.decode([Run].self, from: data)
+            if data == lastRuns, log != nil { return }
+            let found = try await RunLog.read(data)
             guard who == profile, step == .home else { return }
             cache.write(data, "corse.json")
-            runs = Self.newestFirst(found)
+            lastRuns = data
+            if found.runs != log?.runs { log = found }
         } catch APIError.signedOut {
             if who == profile, !Task.isCancelled { expire() }
         } catch {
@@ -329,7 +367,7 @@ final class SyncEngine: ObservableObject {
 
     /// Le miniature si chiedono a gruppi, solo per le corse che si vedono.
     func loadRoutes(near run: Run) async {
-        guard let runs, routes[run.id] == nil, !asked.contains(run.id), let index = runs.firstIndex(of: run) else { return }
+        guard let runs, routes[run.id] == nil, !asked.contains(run.id), let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
         let ids = runs[index...].prefix(12).map(\.id).filter { routes[$0] == nil && !asked.contains($0) }
         asked.formUnion(ids)
         let who = profile
@@ -338,27 +376,43 @@ final class SyncEngine: ObservableObject {
             let found = try JSONDecoder().decode([Int: [[Double]]].self, from: data)
             guard who == profile else { return }
             routes.merge(found) { $1 }
-            if let all = try? JSONEncoder().encode(routes) { cache.write(all, "percorsi.json") }
+            keepRoutes()
         } catch {
             asked.subtract(ids)
         }
     }
 
-    /// Prima la copia sul telefono, poi quella aggiornata.
-    func detail(_ id: Int, show: (RunDetail) -> Void) async throws {
-        let name = "corsa-\(id).json", who = profile
-        let saved = cache.read(name, as: RunDetail.self)
-        if let saved { show(saved) }
+    /// Una scrittura sola quando si smette di scorrere.
+    private func keepRoutes() {
+        savingRoutes?.cancel()
+        savingRoutes = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            let all = routes
+            let data = await Task.detached { try? JSONEncoder().encode(all) }.value
+            if let data, !Task.isCancelled { cache.write(data, "percorsi.json") }
+        }
+    }
+
+    /// Prima la copia sul telefono, poi quella aggiornata se è diversa.
+    func detail(_ id: Int, show: (RunStory) -> Void) async throws {
+        let name = "corsa-\(id).json", who = profile, saved = cache.data(name)
+        var shown = false
+        if let saved, let story = try? await RunStory.read(saved, routes[id]), who == profile {
+            show(story)
+            shown = true
+        }
         do {
             let data = try await api.call("GET", "analysis/activities/\(id)")
-            let fresh = try Cache.decoder.decode(RunDetail.self, from: data)
+            if shown, data == saved { return }
+            let story = try await RunStory.read(data, routes[id])
             guard who == profile else { return }
             cache.write(data, name)
-            show(fresh)
+            show(story)
         } catch APIError.signedOut {
             expire()
         } catch {
-            if saved == nil { throw error }
+            if !shown { throw error }
         }
     }
 }

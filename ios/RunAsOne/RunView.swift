@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Misure della corsa. Colori uguali all'analisi del sito (frontend/src/analysis/ui.tsx).
 enum Metric: String, CaseIterable, Identifiable {
@@ -81,8 +82,36 @@ struct Track {
     func near(_ km: Double) -> Point? { points.min { abs($0.km - km) < abs($1.km - km) } }
 }
 
+/// Una corsa pronta da mostrare: serie, grafici e percorso si preparano fuori dal thread dello schermo.
+struct RunStory {
+    let detail: RunDetail
+    let tracks: [Metric: Track]
+    let route: Route3D?
+
+    static func read(_ data: Data, _ simple: [[Double]]?) async throws -> RunStory {
+        let detail = try Cache.decoder.decode(RunDetail.self, from: data)
+        var tracks: [Metric: Track] = [:]
+        if let s = detail.streams { for metric in Metric.allCases { tracks[metric] = Track(metric, s) } }
+        return RunStory(detail: detail, tracks: tracks, route: route(detail, simple))
+    }
+
+    /// Dalle serie, con la quota vera; se mancano, dalla traccia ridotta.
+    static func route(_ detail: RunDetail, _ simple: [[Double]]?) -> Route3D? {
+        if let s = detail.streams, let lat = s.lat, let lng = s.lng {
+            let rows = lat.indices.filter { lat[$0] != nil && $0 < lng.count && lng[$0] != nil && $0 < s.distanceM.count }
+            if rows.count > 10 {
+                return Route3D(lat: rows.map { lat[$0]! }, lng: rows.map { lng[$0]! },
+                               altitude: s.altitudeM.map { alt in rows.map { $0 < alt.count ? alt[$0] : nil } },
+                               distance: rows.map { s.distanceM[$0] })
+            }
+        }
+        guard let simple, simple.count > 1, simple.allSatisfy({ $0.count == 2 }) else { return nil }
+        return Route3D(lat: simple.map { $0[0] }, lng: simple.map { $0[1] })
+    }
+}
+
 struct RunView: View {
-    @EnvironmentObject private var engine: SyncEngine
+    @Environment(SyncEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var still
     let run: Run
 
@@ -90,9 +119,8 @@ struct RunView: View {
     @State private var route: Route3D?
     @State private var tracks: [Metric: Track] = [:]
     @State private var metric = Metric.pace
-    @State private var mark: Double?
+    @State private var scrub = Scrub()
     @State private var error: String?
-    @State private var poster: Image?
     @State private var heroGone = false
     @State private var saving = false
 
@@ -127,11 +155,9 @@ struct RunView: View {
                 if route != nil {
                     Button { route?.replay() } label: { Image(systemName: "arrow.counterclockwise") }.accessibilityLabel("Rivedi il percorso")
                 }
-                if poster != nil || route != nil {
+                if let detail {
                     Menu {
-                        if let poster {
-                            ShareLink(item: poster, preview: SharePreview(run.name, image: poster)) { Label("Condividi la cartolina", systemImage: "photo") }
-                        }
+                        ShareLink(item: poster(detail), preview: SharePreview(run.name)) { Label("Condividi la cartolina", systemImage: "photo") }
                         if route != nil {
                             ShareLink(item: gpx, preview: SharePreview(run.name)) { Label("Condividi il GPX", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
                             Button("Salva tra i percorsi", systemImage: "plus") { saving = true }
@@ -144,6 +170,12 @@ struct RunView: View {
         .sheet(isPresented: $saving) { SaveAsPath(run: run) }
         .task { await load() }
         .sensoryFeedback(.selection, trigger: metric)
+    }
+
+    /// Si disegna solo quando la si condivide.
+    private func poster(_ detail: RunDetail) -> PosterFile {
+        let run = shown, simple = engine.routes[run.id]
+        return PosterFile { Poster.png(run, RunStory.route(detail, simple)) }
     }
 
     private var gpx: GPXFile {
@@ -162,29 +194,11 @@ struct RunView: View {
         }
     }
 
-    private func show(_ fresh: RunDetail) {
-        let first = detail == nil
-        detail = fresh
-        if let s = fresh.streams {
-            tracks = Dictionary(uniqueKeysWithValues: Metric.allCases.compactMap { m in Track(m, s).map { (m, $0) } })
-            if tracks[metric] == nil { metric = Metric.allCases.first { tracks[$0] != nil } ?? .pace }
-        }
-        if first || route == nil { route = Self.route(fresh, engine.routes[run.id]) }
-        poster = Poster.image(shown, Self.route(fresh, engine.routes[run.id]))
-    }
-
-    /// Dalle serie, con la quota vera; se mancano, dalla traccia ridotta.
-    private static func route(_ detail: RunDetail, _ simple: [[Double]]?) -> Route3D? {
-        if let s = detail.streams, let lat = s.lat, let lng = s.lng {
-            let rows = lat.indices.filter { lat[$0] != nil && $0 < lng.count && lng[$0] != nil && $0 < s.distanceM.count }
-            if rows.count > 10 {
-                return Route3D(lat: rows.map { lat[$0]! }, lng: rows.map { lng[$0]! },
-                               altitude: s.altitudeM.map { alt in rows.map { $0 < alt.count ? alt[$0] : nil } },
-                               distance: rows.map { s.distanceM[$0] })
-            }
-        }
-        guard let simple, simple.count > 1, simple.allSatisfy({ $0.count == 2 }) else { return nil }
-        return Route3D(lat: simple.map { $0[0] }, lng: simple.map { $0[1] })
+    private func show(_ fresh: RunStory) {
+        detail = fresh.detail
+        tracks = fresh.tracks
+        if tracks[metric] == nil { metric = Metric.allCases.first { tracks[$0] != nil } ?? .pace }
+        if route == nil { route = fresh.route }
     }
 
     // MARK: Testata
@@ -195,7 +209,7 @@ struct RunView: View {
             Text(run.name).font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             ZStack {
                 if let route {
-                    RouteView(route: route, mark: mark.map { $0 / max(run.km, 0.01) }, tint: tint(route), hidden: heroGone)
+                    RouteView(route: route, scrub: scrub, km: run.km, tint: tint(route), hidden: heroGone)
                 }
             }
             .frame(height: route == nil && detail != nil ? 24 : 250)
@@ -278,7 +292,7 @@ struct RunView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(Metric.allCases.filter { tracks[$0] != nil }) { m in
-                        Button { mark = nil; metric = m } label: {
+                        Button { scrub.move(nil); metric = m } label: {
                             Text(m.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 44)
                                 .foregroundStyle(m == metric ? Color.white : .ink)
                                 .background(m == metric ? Color.ink : .paper, in: .capsule)
@@ -293,45 +307,13 @@ struct RunView: View {
     }
 
     @ViewBuilder private func plot(_ track: Track) -> some View {
-        let point = mark.flatMap(track.near), pad = max((track.high - track.low) * 0.12, metric == .pace ? 0.1 : 3)
-        let floor = max(0, track.low - pad), end = max(run.km, track.points.last?.km ?? 0)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(metric.text(point?.value ?? track.mean)).font(.display(46)).monospacedDigit()
-            Text(metric.unit).font(.subheadline).foregroundStyle(Color.muted)
-            Spacer()
-            Text(point.map { "al km \(Format.km($0.km))" } ?? (metric == .climb ? "quota media" : "media")).font(.subheadline).foregroundStyle(Color.muted)
-        }
-        Chart {
-            ForEach(track.points) { p in
-                // Chi si ferma finisce sul bordo, non fuori dal grafico
-                let y = max(p.value, floor)
-                AreaMark(x: .value("km", p.km), yStart: .value("base", floor), yEnd: .value(metric.rawValue, y), series: .value("tratto", p.piece))
-                    .foregroundStyle(LinearGradient(colors: [metric.color.opacity(0.26), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("km", p.km), y: .value(metric.rawValue, y), series: .value("tratto", p.piece))
-                    .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            }
-            .interpolationMethod(.monotone)
-            if let point {
-                RuleMark(x: .value("km", point.km)).foregroundStyle(Color.ink.opacity(0.35)).lineStyle(StrokeStyle(lineWidth: 1))
-                PointMark(x: .value("km", point.km), y: .value(metric.rawValue, max(point.value, floor))).symbolSize(150).foregroundStyle(.white)
-                PointMark(x: .value("km", point.km), y: .value(metric.rawValue, max(point.value, floor))).symbolSize(70).foregroundStyle(metric.color)
-            }
-        }
-        .chartXScale(domain: 0...end, range: .plotDimension(endPadding: 10))
-        .chartYScale(domain: floor...(track.high + pad))
-        .chartXSelection(value: $mark)
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in AxisValueLabel { if let km = v.as(Double.self) { Text(Format.km(km)) } } } }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
-                AxisGridLine().foregroundStyle(Color.rule)
-                AxisValueLabel { if let y = v.as(Double.self) { Text(metric.text(y)) } }
-            }
-        }
-        .frame(height: 190)
-        .id(metric)
-        .transition(.opacity)
-        .animation(still ? nil : .easeOut(duration: 0.25), value: metric)
-        .accessibilityLabel("\(metric.rawValue) lungo la corsa, media \(metric.text(track.mean)) \(metric.unit)")
+        Readout(metric: metric, track: track, scrub: scrub)
+        Plot(metric: metric, track: track, end: max(run.km, track.points.last?.km ?? 0), scrub: scrub).equatable()
+            .frame(height: 190)
+            .id(metric)
+            .transition(.opacity)
+            .animation(still ? nil : .easeOut(duration: 0.25), value: metric)
+            .accessibilityLabel("\(metric.rawValue) lungo la corsa, media \(metric.text(track.mean)) \(metric.unit)")
         if route != nil {
             HStack(spacing: 8) {
                 Text(metric.legend.low)
@@ -430,6 +412,84 @@ struct RunView: View {
     }
 }
 
+/// Il valore sotto il dito, o la media.
+private struct Readout: View {
+    let metric: Metric
+    let track: Track
+    let scrub: Scrub
+
+    var body: some View {
+        let point = scrub.km.flatMap(track.near)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(metric.text(point?.value ?? track.mean)).font(.display(46)).monospacedDigit()
+            Text(metric.unit).font(.subheadline).foregroundStyle(Color.muted)
+            Spacer()
+            Text(point.map { "al km \(Format.km($0.km))" } ?? (metric == .climb ? "quota media" : "media")).font(.subheadline).foregroundStyle(Color.muted)
+        }
+    }
+}
+
+/// Il grafico. Centinaia di segni: si costruisce una volta per misura, il dito ci passa sopra senza rifarlo.
+private struct Plot: View, Equatable {
+    let metric: Metric
+    let track: Track
+    let end: Double
+    let scrub: Scrub
+
+    nonisolated static func == (a: Plot, b: Plot) -> Bool {
+        a.metric == b.metric && a.end == b.end && a.track.points.count == b.track.points.count && a.track.mean == b.track.mean
+    }
+
+    private var pad: Double { max((track.high - track.low) * 0.12, metric == .pace ? 0.1 : 3) }
+    private var floor: Double { max(0, track.low - pad) }
+
+    var body: some View {
+        let floor = floor, scrub = scrub
+        Chart(track.points) { p in
+            // Chi si ferma finisce sul bordo, non fuori dal grafico
+            let y = max(p.value, floor)
+            AreaMark(x: .value("km", p.km), yStart: .value("base", floor), yEnd: .value(metric.rawValue, y), series: .value("tratto", p.piece))
+                .foregroundStyle(LinearGradient(colors: [metric.color.opacity(0.26), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                .interpolationMethod(.monotone)
+            LineMark(x: .value("km", p.km), y: .value(metric.rawValue, y), series: .value("tratto", p.piece))
+                .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .interpolationMethod(.monotone)
+        }
+        .chartXScale(domain: 0...end, range: .plotDimension(endPadding: 10))
+        .chartYScale(domain: floor...(track.high + pad))
+        .chartXSelection(value: Binding(get: { scrub.last }, set: { scrub.move($0) }))
+        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in AxisValueLabel { if let km = v.as(Double.self) { Text(Format.km(km)) } } } }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
+                AxisGridLine().foregroundStyle(Color.rule)
+                AxisValueLabel { if let y = v.as(Double.self) { Text(metric.text(y)) } }
+            }
+        }
+        .chartOverlay { proxy in
+            Pointer(proxy: proxy, track: track, floor: floor, color: metric.color, scrub: scrub).allowsHitTesting(false)
+        }
+    }
+}
+
+private struct Pointer: View {
+    let proxy: ChartProxy
+    let track: Track
+    let floor: Double
+    let color: Color
+    let scrub: Scrub
+
+    var body: some View {
+        GeometryReader { box in
+            if let point = scrub.km.flatMap(track.near), let frame = proxy.plotFrame,
+               let x = proxy.position(forX: point.km), let y = proxy.position(forY: max(point.value, floor)) {
+                let area = box[frame]
+                Rectangle().fill(Color.ink.opacity(0.35)).frame(width: 1, height: area.height).position(x: area.minX + x, y: area.midY)
+                Circle().fill(color).stroke(.white, lineWidth: 2.5).frame(width: 12, height: 12).position(x: area.minX + x, y: area.minY + y)
+            }
+        }
+    }
+}
+
 /// Cielo dell'ora in cui si è corso, che scende nel colore della terra: il testo bianco si legge sempre.
 struct Sky: View {
     let light: Light
@@ -444,16 +504,27 @@ struct Sky: View {
     }
 }
 
+struct PosterFile: Transferable {
+    let draw: @MainActor @Sendable () -> Data?
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { file in
+            guard let data = await file.draw() else { throw CocoaError(.fileWriteUnknown) }
+            return data
+        }
+    }
+}
+
 /// Cartolina verticale da condividere.
 struct Poster: View {
     let run: Run
     let route: Route3D?
 
-    @MainActor static func image(_ run: Run, _ route: Route3D?) -> Image? {
+    @MainActor static func png(_ run: Run, _ route: Route3D?) -> Data? {
         route?.still = true
         let renderer = ImageRenderer(content: Poster(run: run, route: route))
         renderer.scale = 3
-        return renderer.uiImage.map(Image.init(uiImage:))
+        return renderer.uiImage?.pngData()
     }
 
     var body: some View {

@@ -11,7 +11,7 @@ struct RunAsOneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(SyncEngine.shared).environmentObject(Club.shared).environmentObject(Router.shared)
+            RootView().environment(SyncEngine.shared).environment(Club.shared).environment(Router.shared)
         }
         .onChange(of: phase) { _, now in
             switch now {

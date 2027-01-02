@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import SwiftUI
 
@@ -73,7 +74,7 @@ struct Portrait: View {
     var size: CGFloat = 44
     var body: some View {
         if let url = Club.shared.file(photo) {
-            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Face(id: id, size: size) }
+            Picture(url: url, side: size) { Face(id: id, size: size) }
                 .frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
         } else {
             Face(id: id, size: size)
@@ -95,13 +96,58 @@ struct Crew: View {
 
 struct Remote: View {
     let path: String?
+    /// Lato più lungo sullo schermo, in punti.
+    var side: CGFloat = 400
     var body: some View {
-        Color.clear.overlay {
-            AsyncImage(url: Club.shared.file(path), transaction: Transaction(animation: .easeOut)) { phase in
-                if let image = phase.image { image.resizable().scaledToFill() } else { Color.rule }
-            }
+        Color.clear.overlay { Picture(url: Club.shared.file(path), side: side) { Color.rule } }.clipped()
+    }
+}
+
+/// Foto già ridotte alla misura in cui si vedono, tenute in memoria: scorrendo non si riaprono.
+enum Pictures {
+    private static let ready: NSCache<NSString, UIImage> = {
+        let ready = NSCache<NSString, UIImage>()
+        ready.totalCostLimit = 64 << 20
+        return ready
+    }()
+    private static func key(_ url: URL, _ pixels: Int) -> NSString { "\(pixels) \(url.absoluteString)" as NSString }
+
+    static func known(_ url: URL, _ pixels: Int) -> UIImage? { ready.object(forKey: key(url, pixels)) }
+
+    static func load(_ url: URL, _ pixels: Int) async -> UIImage? {
+        guard let data = try? await URLSession.shared.data(from: url).0, !Task.isCancelled,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+              ] as CFDictionary)
+        else { return nil }
+        let image = UIImage(cgImage: small)
+        ready.setObject(image, forKey: key(url, pixels), cost: small.bytesPerRow * small.height)
+        return image
+    }
+}
+
+struct Picture<Blank: View>: View {
+    let url: URL?
+    let side: CGFloat
+    @ViewBuilder let blank: Blank
+    @State private var loaded: (url: URL, image: UIImage)?
+    @Environment(\.displayScale) private var scale
+
+    /// Un ritaglio quadrato di una foto larga ha bisogno di un po' di margine.
+    private var pixels: Int { Int((side * scale * 1.5).rounded()) }
+
+    var body: some View {
+        ZStack {
+            if let url, let image = loaded.flatMap({ $0.url == url ? $0.image : nil }) ?? Pictures.known(url, pixels) {
+                Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+            } else { blank }
         }
-        .clipped()
+        .task(id: url) {
+            guard let url, Pictures.known(url, pixels) == nil, let image = await Pictures.load(url, pixels), !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { loaded = (url, image) }
+        }
     }
 }
 
@@ -210,7 +256,7 @@ struct PhotoField: View {
             HStack(spacing: 14) {
                 Group {
                     if let data, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() } else if hasCurrent {
-                        Remote(path: current)
+                        Remote(path: current, side: 56)
                     } else {
                         Image(systemName: "photo.badge.plus").font(.title3).foregroundStyle(Color.muted)
                     }
@@ -258,7 +304,7 @@ struct PhotoGrid: View {
             if !photos.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                     ForEach(photos) { photo in
-                        Button { open = photo } label: { Remote(path: photo.photoUrl).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 16)) }
+                        Button { open = photo } label: { Remote(path: photo.photoUrl, side: 130).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 16)) }
                             .buttonStyle(Press()).accessibilityLabel("Apri la foto")
                     }
                 }
