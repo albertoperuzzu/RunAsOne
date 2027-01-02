@@ -47,9 +47,10 @@ struct Palette {
 /// Ogni persona ha sempre lo stesso aspetto, ricavato dal suo id: uguale nell'app e sul sito.
 struct Look {
     enum Style { case coda, ricci, corti, cap, bun }
-    let skin, hair, top, short, shoe, cap: RGB
-    let style: Style
-    let long: Bool
+    let skin, hair, top, short, cap: RGB
+    var shoe: RGB
+    var style: Style
+    var long: Bool
     let h: Double
 
     private static let skins = [0xe9a986, 0x8a5438, 0xf0bd97, 0xd99a70, 0xf3c6a5, 0xb97a53]
@@ -72,13 +73,18 @@ struct Look {
     static func background(_ id: Int) -> RGB { rgb(backs[max(0, id - 1) % backs.count]) }
 }
 
-private typealias Tone = (RGB) -> RGB
-private let rad = Double.pi / 180
+typealias Tone = (RGB) -> RGB
+let rad = Double.pi / 180
 
 // Ciclo di corsa: angoli chiave (gradi) lungo la falcata, 0 = appoggio
-private let thigh: [(Double, Double)] = [(0, 30), (0.15, 8), (0.35, -24), (0.5, -10), (0.65, 22), (0.8, 52), (0.9, 44)]
-private let knee: [(Double, Double)] = [(0, 14), (0.15, 36), (0.35, 16), (0.5, 72), (0.65, 108), (0.8, 82), (0.9, 32)]
-private let foot: [(Double, Double)] = [(0, 14), (0.15, 0), (0.35, -52), (0.5, -86), (0.65, -70), (0.8, -18), (0.9, 8)]
+private let thighRun: [(Double, Double)] = [(0, 30), (0.15, 8), (0.35, -24), (0.5, -10), (0.65, 22), (0.8, 52), (0.9, 44)]
+private let kneeRun: [(Double, Double)] = [(0, 14), (0.15, 36), (0.35, 16), (0.5, 72), (0.65, 108), (0.8, 82), (0.9, 32)]
+private let footRun: [(Double, Double)] = [(0, 14), (0.15, 0), (0.35, -52), (0.5, -86), (0.65, -70), (0.8, -18), (0.9, 8)]
+
+// Passo di chi cammina, per le escursioni
+private let thighWalk: [(Double, Double)] = [(0, 24), (0.15, 15), (0.35, -5), (0.5, -20), (0.62, -11), (0.75, 15), (0.88, 29)]
+private let kneeWalk: [(Double, Double)] = [(0, 5), (0.15, 15), (0.35, 6), (0.5, 22), (0.62, 54), (0.75, 58), (0.88, 20)]
+private let footWalk: [(Double, Double)] = [(0, 18), (0.15, 0), (0.35, 0), (0.5, -36), (0.62, -58), (0.75, -22), (0.88, 12)]
 
 private func angle(_ keys: [(Double, Double)], _ phase: Double) -> Double {
     let p = phase - phase.rounded(.down), n = keys.count
@@ -96,12 +102,12 @@ private func angle(_ keys: [(Double, Double)], _ phase: Double) -> Double {
     return a + (3 * t2 - 2 * t3) * p2.1 + (t3 - t2) * m2
 }
 
-private func step(_ o: CGPoint, _ length: Double, _ degrees: Double) -> CGPoint {
+func step(_ o: CGPoint, _ length: Double, _ degrees: Double) -> CGPoint {
     CGPoint(x: o.x + length * sin(degrees * rad), y: o.y + length * cos(degrees * rad))
 }
 
 /// Testa di profilo, rivolta a destra. Raggio circa 7.
-private func head(_ g: inout Pen, _ look: Look, _ tone: Tone, swing: Double) {
+func drawHead(_ g: inout Pen, _ look: Look, _ tone: Tone, swing: Double) {
     let skin = tone(look.skin), hair = tone(look.hair), dark = tone(mix(look.skin, RGB(60, 20, 30), 0.28))
     let ink = tone(RGB(35, 22, 30))
     switch look.style {
@@ -130,7 +136,7 @@ private func head(_ g: inout Pen, _ look: Look, _ tone: Tone, swing: Double) {
     g.quad(-6.2, 3, -6.6, -1)
     g.fill(skin)
     g.begin(); g.ellipse(4.2, -1.4, 0.75, 1.15); g.fill(ink)
-    g.begin(); g.arc(4, 3.3, 1.9, 0.25, 1.5); g.stroke(ink, 0.75, width: 0.7)
+    g.begin(); g.move(3.3, 3.5); g.quad(4.7, 5.1, 6.5, 3.5); g.stroke(ink, 0.75, width: 0.7)
     g.begin()
     if look.style == .cap {
         g.move(-6.9, 1.6)
@@ -157,13 +163,26 @@ private func head(_ g: inout Pen, _ look: Look, _ tone: Tone, swing: Double) {
 }
 
 /// Disegna chi corre con i piedi nell'origine. Restituisce dove sta la lampada frontale.
-private func runner(_ g: inout Pen, _ look: Look, _ phase: Double, _ pal: Palette, jump: Double) -> CGPoint {
+private func runner(_ g: inout Pen, _ person: Look, _ phase: Double, _ pal: Palette, jump: Double, sport: SceneSport) -> CGPoint {
+    let walk = sport == .hike
+    let thigh = walk ? thighWalk : thighRun, knee = walk ? kneeWalk : kneeRun, foot = walk ? footWalk : footRun
+    var look = person
+    if walk {
+        look.long = true
+        look.shoe = rgb(0x8a5230)
+    }
     let tone: Tone = { mix($0, pal.tint, pal.warm) }
     let far: Tone = { tone(mix($0, pal.ground, 0.3)) }
     let q = phase.truncatingRemainder(dividingBy: 0.5)
     let lift = q > 0.33 ? sin((q - 0.33) / 0.17 * .pi) * 3.6 : -sin(q / 0.33 * .pi) * 1.1
-    let hip = CGPoint(x: 0, y: -(48.5 + lift + jump))
-    let lean = 9 + sin(phase * 4 * .pi) * 1.5
+    /// Altezza del bacino con il piede a terra: camminando uno dei due lo tocca sempre.
+    func stand(_ p: Double) -> Double {
+        let th = angle(thigh, p), shin = th - angle(knee, p), toe = max(0, sin(-angle(foot, p) * rad) * 9)
+        return 23.5 * cos(th * rad) + 23 * cos(shin * rad) + 4.4 + toe
+    }
+    let height = walk ? max(stand(phase), stand(phase + 0.5)) : 48.5 + lift
+    let hip = CGPoint(x: 0, y: -(height + jump))
+    let lean = (walk ? 12 : sport == .trail ? 15 : 9) + sin(phase * 4 * .pi) * (walk ? 0.7 : 1.5)
     let sh = step(hip, -28, -lean), neck = step(hip, -33, -lean), hd = step(hip, -41.5, -lean * 0.9)
 
     func leg(_ g: inout Pen, _ p: Double, _ c: Tone) {
@@ -195,8 +214,13 @@ private func runner(_ g: inout Pen, _ look: Look, _ phase: Double, _ pal: Palett
     }
     func arm(_ g: inout Pen, _ p: Double, _ c: Tone) {
         let s0 = CGPoint(x: sh.x + 0.4, y: sh.y + 2.4)
-        let ua = -10 - 40 * cos((p - 0.8) * 2 * .pi), el = step(s0, 14, ua)
-        let wr = step(el, 12.5, ua + 92 + 16 * cos((p - 0.3) * 2 * .pi))
+        let ua = walk ? 14 - 20 * cos((p - 0.9) * 2 * .pi) : -10 - 40 * cos((p - 0.8) * 2 * .pi), el = step(s0, 14, ua)
+        let bend = walk ? 62 : 92 + 16 * cos((p - 0.3) * 2 * .pi), wr = step(el, 12.5, ua + bend)
+        if walk {  // bastoncino: puntato in appoggio, sollevato quando torna avanti
+            let up = max(0, sin((p - 0.42) * 2 * .pi)) * 7, tip = CGPoint(x: wr.x - 13 + up * 0.8, y: -up - jump)
+            g.trace([CGPoint(x: wr.x + 1, y: wr.y - 4), tip], 1.7, c(RGB(60, 64, 78)))
+            g.trace([CGPoint(x: tip.x - 2.5, y: tip.y - 4), CGPoint(x: tip.x + 3.5, y: tip.y - 4.5)], 1.5, c(RGB(255, 75, 43)))
+        }
         g.limb(el, wr, 2.7, 2.1, c(look.skin))
         g.limb(s0, el, 3.3, 2.7, c(look.skin))
         g.limb(s0, step(s0, 6.5, ua), 4.1, 3.9, c(look.top))
@@ -207,6 +231,16 @@ private func runner(_ g: inout Pen, _ look: Look, _ phase: Double, _ pal: Palett
     leg(&g, phase + 0.5, far)
     leg(&g, phase, tone)
     g.limb(neck, hd, 3, 3, far(look.skin))
+    if walk {  // zaino con materassino
+        let bag = mix(look.short, RGB(255, 138, 60), 0.55)
+        g.save()
+        g.translate(sh.x, sh.y)
+        g.rotate(lean * rad)
+        g.begin(); g.round(-22, -6, 18, 31, 7); g.fill(tone(bag))
+        g.begin(); g.round(-24, 9, 11, 13, 4); g.fill(tone(mix(bag, pal.ground, 0.35)))
+        g.limb(CGPoint(x: -19, y: -9), CGPoint(x: -8, y: -9), 4.2, 4.2, tone(RGB(47, 130, 135)))
+        g.restore()
+    }
     let w = step(hip, -3, -lean)
     g.save()
     g.begin()
@@ -220,10 +254,24 @@ private func runner(_ g: inout Pen, _ look: Look, _ phase: Double, _ pal: Palett
     g.begin(); g.ellipse(sh.x - 7.5, sh.y + 14, 5, 19, 0.16)
     g.fill(tone(mix(look.top, pal.ground, 0.3)), 0.55)
     g.restore()
+    if walk {  // spallaccio
+        g.trace([CGPoint(x: sh.x - 4, y: sh.y - 2), CGPoint(x: sh.x + 4.5, y: sh.y + 6), CGPoint(x: sh.x + 1, y: sh.y + 18)], 2.3, tone(mix(look.short, pal.ground, 0.3)))
+    }
+    if sport == .trail {  // gilet idrico con borraccia
+        let vest = tone(RGB(32, 36, 52))
+        g.save()
+        g.translate(sh.x, sh.y)
+        g.rotate(lean * rad)
+        g.begin(); g.round(-11.5, -3, 8.5, 19, 4); g.fill(vest)
+        g.trace([CGPoint(x: -5, y: -3), CGPoint(x: 3, y: 1), CGPoint(x: 4, y: 12), CGPoint(x: -6, y: 14)], 2.6, vest)
+        g.begin(); g.round(2, 1.5, 5, 9, 2); g.fill(tone(RGB(120, 215, 235)))
+        g.restore()
+    }
     g.save()
     g.translate(hd.x, hd.y)
     g.rotate(lean * 0.3 * rad)
-    head(&g, look, tone, swing: sin(phase * 4 * .pi + 1) * 1.7)
+    drawHead(&g, look, tone, swing: sin(phase * 4 * .pi + 1) * 1.7)
+    if walk { hikingHat(&g, look, tone) }
     if pal.night > 0.5 {
         g.rect(-7, -5.6, 13.4, 1.9, rgb(0x20222e))
         g.begin(); g.circle(6.9, -4.7, 1.7); g.fill(rgb(0xfffbe0))
@@ -231,6 +279,36 @@ private func runner(_ g: inout Pen, _ look: Look, _ phase: Double, _ pal: Palett
     g.restore()
     arm(&g, phase, tone)
     return CGPoint(x: hd.x + 7, y: hd.y - 4.5)
+}
+
+/// Cappellino tecnico con visiera, oppure una fascia per chi ha i capelli raccolti o ricci.
+private func hikingHat(_ g: inout Pen, _ look: Look, _ tone: Tone) {
+    func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+    if look.style == .ricci || look.style == .bun {
+        g.trace([p(-7.4, -4.6), p(-1, -6.3), p(6, -5.7)], 3.2, tone(RGB(47, 130, 135)))
+        g.trace([p(-7.2, -4.9), p(-1, -6.6), p(5.9, -6)], 0.8, tone(RGB(255, 197, 49)))
+        return
+    }
+    let white = RGB(255, 255, 255), cap = tone(mix(look.top, RGB(24, 30, 48), 0.72)), bright = tone(mix(look.top, white, 0.2))
+    g.begin()
+    g.move(-7.5, -3.2)
+    g.curve(-8.4, -13, 5.2, -13.6, 6.5, -4.7)
+    g.close()
+    g.fill(cap)
+    g.begin()
+    g.move(-7.5, -3.3)
+    g.curve(-8, -9, -5, -11, -2.4, -11)
+    g.quad(-3.6, -7, -2.6, -3.9)
+    g.close()
+    g.fill(mix(cap, white, 0.2))
+    g.begin()
+    g.move(5.4, -6)
+    g.quad(11, -5.8, 13.2, -2.9)
+    g.quad(9, -4, 5.6, -3.8)
+    g.close()
+    g.fill(bright)
+    g.trace([p(-7.3, -3.7), p(6.2, -4.7)], 1.3, bright)
+    g.poly([p(1, -9.4), p(3.6, -6.3), p(-0.6, -6.3)], white, 0.9)
 }
 
 /// Volto illustrato, stesso personaggio della scena.
@@ -247,7 +325,7 @@ struct Face: View {
             g.scale(s / 31)
             g.begin(); g.ellipse(-1.5, 16.5, 10.5, 7); g.fill(look.top)
             g.limb(CGPoint(x: -1.4, y: 4), CGPoint(x: -1.6, y: 11), 3.1, 3.4, mix(look.skin, RGB(60, 20, 30), 0.2))
-            head(&g, look, { $0 }, swing: 0.6)
+            drawHead(&g, look, { $0 }, swing: 0.6)
         }
         .frame(width: size, height: size)
         .clipShape(.circle)
@@ -258,7 +336,7 @@ struct Face: View {
 // MARK: - Scena
 
 final class RunnerScene {
-    private struct Runner { let id: Int; let look: Look; var x: Double?; var jump = -9.0; var foot = 0 }
+    private struct Runner { let id: Int; let look: Look; var x: Double?; var jump = -9.0; var foot = 0; var lip: Double? }
     private struct Dust { var x, y, vx, vy, a, r: Double }
 
     /// Punti da lasciare liberi sotto la strada.
@@ -277,6 +355,14 @@ final class RunnerScene {
     private var squad: [Runner] = []
     private var spots: [(x: Double, y: Double, s: Double)] = []
     private var dust: [Dust] = []
+    private var land = Land(sport: .run)
+    /// Il luogo di prima, mentre sfuma in quello nuovo.
+    private var old: Land?
+    private var fade = 0.0
+    private var W = 0.0
+
+    /// Salti in MTB: distanza tra le rampe, lunghezza e altezza.
+    private static let lip = 1300.0, ramp = 74.0, kick = 17.0
 
     init(light: Light, ids: [Int], foot: Double) {
         target = light
@@ -293,6 +379,18 @@ final class RunnerScene {
         target = light
         shift = still ? 1 : 0
         if still { pal = .of(light) }
+    }
+
+    /// Cambia sport: il luogo di prima sfuma in quello nuovo.
+    func setSport(_ sport: SceneSport) {
+        guard sport != land.sport else { return }
+        if t > 0, !still {
+            old = land
+            fade = 1
+        }
+        land = Land(sport: sport)
+        dust = []
+        for i in squad.indices { squad[i].lip = nil }
     }
 
     /// Massimo cinque; chi arriva entra di corsa da sinistra.
@@ -321,7 +419,48 @@ final class RunnerScene {
     /// Dopo una pausa la scena riparte da dove era, senza salti.
     func pause() { last = nil }
 
+    /// Quota del terreno rispetto alla strada piana (negativa = più in alto).
+    private func rise(_ x: Double) -> Double {
+        let amp = land.sport.world.amp
+        guard amp > 0 else { return 0 }
+        let u = x + land.dist
+        return -(x - W / 2) * land.sport.tilt(W) + amp * (sin(u * 0.011) + 0.45 * sin(u * 0.027 + 1))
+    }
+    private func ramp(_ x: Double) -> Double {
+        guard land.sport == .mtb else { return 0 }
+        let rest = (x + land.dist).truncatingRemainder(dividingBy: Self.lip), u = rest < 0 ? rest + Self.lip : rest
+        return u < Self.ramp ? Self.kick * pow(u / Self.ramp, 1.7) : 0
+    }
+
+    /// Denti di roccia o punte di alberi.
+    private func tooth(_ x: Double, _ w: Double, _ h: Double) -> Double {
+        let i = (x / w).rounded(.down), f = x / w - i
+        return (1 - abs(f * 2 - 1)) * h * (0.45 + hash(i) * 0.55)
+    }
+    /// Torri dolomitiche.
+    private func towers(_ x: Double) -> Double {
+        func tall(_ j: Double) -> Double { hash(j + 50) > 0.5 ? 62 + hash(j + 3) * 48 : 20 + hash(j + 3) * 26 }
+        let i = (x / 62).rounded(.down), e = clamp((x / 62 - i - 0.5) / 0.5), q = e * e * (3 - 2 * e)
+        return tall(i) + (tall(i + 1) - tall(i)) * q + tooth(x, 41, 46) + tooth(x, 17, 15) + tooth(x, 7, 5)
+    }
+
     private func ridge(_ x: Double, _ k: Int) -> Double {
+        switch (land.sport, k) {
+        case (.ride, 0): return 30 + sin(x * 0.008) * 22 + sin(x * 0.019 + 1) * 8
+        case (.ride, 1): return 24 + sin(x * 0.009 + 2) * 20
+        case (.ride, 2): return 22 + sin(x * 0.008 + 0.6) * 18
+        case (.trail, 0):
+            let big = pow(1 - abs(sin(x * 0.0056 + 0.5)), 1.1) * 150, small = (1 - abs(sin(x * 0.019 + 1.3))) * 36
+            return big + small + tooth(x, 23, 13) + tooth(x, 9, 5)
+        case (.trail, 1):
+            let big = (1 - abs(sin(x * 0.0076 + 2))) * 92, small = (1 - abs(sin(x * 0.027))) * 20
+            return big + small + tooth(x, 15, 8)
+        case (.mtb, 0): return 44 + sin(x * 0.0092) * 24 + sin(x * 0.02) * 8
+        case (.mtb, 1): return 38 + sin(x * 0.0085 + 2) * 20 + tooth(x, 12, 13)
+        case (.mtb, 2): return 40 + sin(x * 0.0105) * 12 + tooth(x, 18, 26)
+        case (.hike, 0): return towers(x)
+        default: break
+        }
         switch k {
         case 0:
             let big = pow(1 - abs(sin(x * 0.0092)), 1.25) * 88
@@ -334,8 +473,14 @@ final class RunnerScene {
 
     /// Un pezzo di paesaggio già disegnato, più largo dello schermo: si sposta, e si rifà solo quando finisce.
     private struct Strip { var from = 0.0, to = -1.0, path = Path() }
-    private var hills = Array(repeating: Strip(), count: 4)
-    private var snow = Strip()
+    /// Il luogo di uno sport: quanto si è corso e i profili già pronti.
+    private struct Land {
+        let sport: SceneSport
+        var dist = 0.0
+        var hills = Array(repeating: Strip(), count: 4)
+        var snow = Strip()
+        var rocks = [Massif(), Massif()]
+    }
 
     private func strip(_ old: Strip, _ off: Double, _ W: Double, _ make: (_ from: Double, _ to: Double) -> Path) -> Strip {
         if old.from <= off - 4, old.to >= off + W + 6 { return old }
@@ -345,23 +490,26 @@ final class RunnerScene {
 
     /// Quota zero sulla linea di base; il fondo scende oltre la strada, che poi lo copre.
     private func layer(_ g: inout Pen, _ W: Double, _ base: Double, _ off: Double, _ k: Int, _ color: RGB, _ low: RGB) {
-        hills[k] = strip(hills[k], off, W) { from, to in
+        let pitch = land.sport == .run ? 4.0 : 3.0
+        land.hills[k] = strip(land.hills[k], off, W) { from, to in
             var path = Path()
             path.move(to: CGPoint(x: from, y: 400))
-            for x in stride(from: from, through: to, by: 4) { path.addLine(to: CGPoint(x: x, y: -ridge(x, k))) }
+            for x in stride(from: from, through: to, by: pitch) { path.addLine(to: CGPoint(x: x, y: -ridge(x, k))) }
             path.addLine(to: CGPoint(x: to, y: 400))
             path.closeSubpath()
             return path
         }
         g.save()
-        g.translate(-off, base)
-        g.fill(hills[k].path, Self.vertical(-90, 46, [(color, 1, 0), (low, 1, 1)]))
+        // Le colline vicine seguono un po' la pendenza del sentiero
+        let lean = k == 3 ? -0.7 * land.sport.tilt(W) : 0
+        g.concat(CGAffineTransform(a: 1, b: lean, c: 0, d: 1, tx: -off, ty: base - lean * (off + W / 2)))
+        g.fill(land.hills[k].path, Self.vertical(-90, 46, [(color, 1, 0), (low, 1, 1)]))
         g.restore()
     }
 
     /// Neve sulle cime.
     private func peaks(_ g: inout Pen, _ W: Double, _ base: Double, _ off: Double, _ color: RGB) {
-        snow = strip(snow, off, W) { from, to in
+        land.snow = strip(land.snow, off, W) { from, to in
             var path = Path(), under: [CGPoint] = []
             for x in stride(from: from, through: to, by: 3) {
                 let r = ridge(x, 0), low = 74 + 7 * sin(x * 0.33) + 4 * sin(x * 0.81), top = CGPoint(x: x, y: -r)
@@ -374,7 +522,21 @@ final class RunnerScene {
         }
         g.save()
         g.translate(-off, base)
-        g.fill(snow.path, .color(Color(color, 0.92)))
+        g.fill(land.snow.path, .color(Color(color, 0.92)))
+        g.restore()
+    }
+
+    /// Volume sulle cime, dentro il profilo già disegnato.
+    private func rocks(_ g: inout Pen, _ W: Double, _ base: Double, _ off: Double, _ k: Int, _ pal: Palette, _ tint: RGB) {
+        let right = pal.sx > 0.5
+        if !land.rocks[k].covers(off, W, sunOnRight: right) {
+            let from = ((off - 8) / 12).rounded(.down) * 12
+            land.rocks[k] = Massif(from: from, to: from + W + 640, level: k, dolomite: land.sport == .hike, sunOnRight: right) { ridge($0, k) }
+        }
+        g.save()
+        g.translate(-off, base)
+        g.clip(land.hills[k].path)
+        land.rocks[k].draw(&g, off, W, pal, tint)
         g.restore()
     }
 
@@ -393,7 +555,7 @@ final class RunnerScene {
     }
 
     /// Alberi, cascina, campanile.
-    private func prop(_ g: inout Pen, _ x: Double, _ y: Double, _ r: Double) {
+    private func prop(_ g: inout Pen, _ x: Double, _ y: Double, _ r: Double, _ pal: Palette) {
         let t = pal.tree, s = 0.8 + hash(r) * 0.5, k = hash(r + 40)
         let lit = mix(pal.tree, RGB(255, 205, 110), pal.night * 0.95 + (pal.warm > 0.2 && pal.night < 0.5 ? 0.5 : 0))
         g.begin()
@@ -437,9 +599,33 @@ final class RunnerScene {
         let ease = still ? 1 : 1 - exp(-dt * 4.5)
         zoom += (zoomTo - zoom) * ease
         foot += (footTo - foot) * ease
+        W = size.width
+        land.dist += dt * land.sport.world.speed
 
+        if var past = old {
+            fade -= dt / 0.7
+            if fade <= 0 || still {
+                old = nil
+            } else {
+                past.dist += dt * past.sport.world.speed
+                swap(&land, &past)
+                paint(ctx, size, dt, live: false)
+                swap(&land, &past)
+                old = past
+                var over = ctx
+                over.opacity = 1 - fade
+                over.drawLayer { paint($0, size, dt, live: true) }
+                return
+            }
+        }
+        paint(ctx, size, dt, live: true)
+    }
+
+    /// live: false per il luogo che sta sfumando, che non muove né squadra né polvere.
+    private func paint(_ ctx: GraphicsContext, _ size: CGSize, _ dt: Double, live: Bool) {
         var g = Pen(ctx)
-        let W = size.width, dist = t * 150, night = pal.night, pal = self.pal, t = self.t
+        let W = size.width, sport = land.sport, dist = land.dist, t = self.t
+        let pal = self.pal.at(sport), night = pal.night
         let road = min(size.height * 0.835, size.height - foot), H = road / 0.835
         g.rect(0, 0, W, size.height, Self.vertical(0, H * 0.74, [(pal.top, 1, 0), (pal.mid, 1, 0.6), (pal.low, 1, 1)]))
         if night > 0.02 {
@@ -480,75 +666,180 @@ final class RunnerScene {
             }
         }
         layer(&g, W, H * 0.69, dist * 0.05, 0, pal.m1, mix(pal.m1, pal.low, 0.55))
-        peaks(&g, W, H * 0.69, dist * 0.05, mix(pal.m1, pal.sun, 0.62 - night * 0.47))
+        if sport == .run || sport == .trail { peaks(&g, W, H * 0.69, dist * 0.05, mix(pal.m1, pal.sun, 0.62 - night * 0.47)) }
+        if sport == .trail || sport == .hike { rocks(&g, W, H * 0.69, dist * 0.05, 0, pal, pal.m1) }
         layer(&g, W, H * 0.725, dist * 0.11, 1, pal.m2, mix(pal.m2, pal.low, 0.3))
+        if sport == .trail { rocks(&g, W, H * 0.725, dist * 0.11, 1, pal, pal.m2) }
         layer(&g, W, H * 0.765, dist * 0.24, 2, pal.m3, mix(pal.m3, pal.hill, 0.5))
-        layer(&g, W, H * 0.805, dist * 0.42, 3, pal.hill, pal.tree)
+        layer(&g, W, H * 0.805, dist * 0.42, 3, pal.hill, sport == .hike ? mix(pal.hill, pal.tree, 0.3) : pal.tree)
         do {
             let off = dist * 0.42, cell = 58.0, a = ((off - 80) / cell).rounded(.down)
             for i in stride(from: a, to: a + W / cell + 4, by: 1) where hash(i + 7) > 0.3 {
                 let x = i * cell + hash(i) * 30 - off
-                prop(&g, x, H * 0.805 - ridge(x + off, 3) + 5, i)
+                let y = H * 0.805 - ridge(x + off, 3) + 5 - (x - W / 2) * sport.tilt(W) * 0.7
+                if sport == .run {
+                    prop(&g, x, y, i, pal)
+                } else if sport == .ride {
+                    let k = hash(i + 40)
+                    prop(&g, x, y, k > 0.46 && k < 0.8 ? i + 0.5 : i, pal)
+                } else {
+                    drawFarProp(&g, sport, x, y, i, pal)
+                }
             }
         }
-        g.rect(-W, road - 20, W * 3, 48, Self.vertical(road - 20, road + 26, [(pal.road, 1, 0), (mix(pal.road, pal.ground, 0.5), 1, 1)]))
-        g.rect(-W, road + 24, W * 3, size.height, pal.ground)
+        func top(_ x: Double) -> Double { road + rise(x) }
+        if sport != .run {
+            let cell = sport == .mtb ? 150.0 : 260.0, a = (dist / cell).rounded(.down) - 2
+            for i in stride(from: a, to: a + W / cell + 4, by: 1) {
+                let x = i * cell + hash(i + 70) * cell * 0.3 - dist
+                drawRoadside(&g, sport, x, top(x) - 17, i, pal)
+            }
+        }
+        let surface = Self.vertical(road - 20, road + 26, [(pal.road, 1, 0), (mix(pal.road, pal.ground, 0.5), 1, 1)])
+        if sport.world.amp == 0 {
+            g.rect(-W, road - 20, W * 3, 48, surface)
+            g.rect(-W, road + 24, W * 3, size.height, pal.ground)
+        } else {
+            func ground(_ drop: Double) -> Path {
+                var path = Path()
+                path.move(to: CGPoint(x: -10, y: size.height + 80))
+                for x in stride(from: -10, through: W + 14, by: 6) { path.addLine(to: CGPoint(x: x, y: top(x) + drop)) }
+                path.addLine(to: CGPoint(x: W + 20, y: top(W + 20) + drop))
+                path.addLine(to: CGPoint(x: W + 20, y: size.height + 80))
+                path.closeSubpath()
+                return path
+            }
+            g.fill(ground(-20), surface)
+            g.fill(ground(24), .color(Color(pal.ground)))
+        }
+        if sport == .ride {  // riga laterale e mezzeria
+            let paint = mix(RGB(255, 255, 255), pal.ground, 0.1 + night * 0.5)
+            g.rect(-10, road - 16, W + 20, 1.6, paint, 0.9)
+            for x in stride(from: -dist.truncatingRemainder(dividingBy: 92) - 46, to: W + 50, by: 92) { g.rect(x, road + 16, 46, 3, paint, 0.9) }
+        }
+        if sport == .mtb { drawRamps(&g, W, pal, top) }
         do {
             let a = (dist / 26).rounded(.down) - 2
             for i in stride(from: a, to: a + W / 26 + 5, by: 1) {
-                g.begin(); g.ellipse(i * 26 + hash(i) * 20 - dist, road - 10 + hash(i + 2) * 28, 1 + hash(i + 9) * 3.4, 0.9)
-                g.fill(mix(pal.road, pal.ground, 0.35), 0.6)
+                let x = i * 26 + hash(i) * 20 - dist, wide = 1 + hash(i + 9) * (sport == .trail ? 6 : 3.4)
+                g.begin(); g.ellipse(x, top(x) - 10 + hash(i + 2) * 28, wide, sport == .trail ? 1.8 : 0.9)
+                g.fill(mix(pal.road, pal.ground, 0.35), sport == .ride ? 0.25 : 0.6)
             }
         }
-        drawSquad(&g, W, H, road, dt)
+        drawSquad(&g, W, H, road, dt, pal, live: live)
 
-        dust = dust.compactMap { p in
+        if live { dust = dust.compactMap { p in
             var p = p
             p.a -= dt * 1.1
             p.x += p.vx * dt
             p.y += p.vy * dt
             p.vy += 26 * dt
             return p.a > 0 ? p : nil
-        }
-        for p in dust {
+        } }
+        for p in dust where live {
             g.begin(); g.circle(p.x, p.y, p.r * (1.6 - p.a))
             g.fill(mix(pal.road, RGB(255, 255, 255), 0.4 - night * 0.3), p.a)
         }
         do {  // primo piano: erba e papaveri
             let off = dist * 1.5, cell = 15.0, a = (off / cell).rounded(.down) - 3
             for i in stride(from: a, to: a + W / cell + 7, by: 1) {
-                let x = i * cell + hash(i) * 12 - off, y = road + 31 + hash(i + 4) * 7, h = 10 + hash(i + 1) * 16
+                let x = i * cell + hash(i) * 12 - off, y = top(x) + 31 + hash(i + 4) * 7, h = (10 + hash(i + 1) * 16) * (sport == .trail ? 0.6 : 1)
                 let b = sin(t * 3 + i) * 2 - 5
+                if sport == .trail, hash(i + 21) > 0.9 {
+                    drawRock(&g, x, y + 8, 1.1, mix(pal.ground, pal.road, 0.25), mix(pal.ground, pal.road, 0.5))
+                    continue
+                }
                 g.begin(); g.move(x, y + 6); g.quad(x, y - h * 0.5, x + b, y - h)
                 g.stroke(mix(pal.ground, pal.hill, hash(i + 6) * 0.8), width: 2.6)
-                if hash(i + 13) > 0.84 {
-                    g.begin(); g.circle(x + b, y - h - 1, 3.4)
-                    g.fill(mix(RGB(255, 75, 43), pal.ground, night * 0.7))
-                }
+                bloom(&g, sport, i, x, y, h, b, pal)
             }
         }
         g.restore()
     }
 
-    private func drawSquad(_ g: inout Pen, _ W: Double, _ H: Double, _ road: Double, _ dt: Double) {
-        let n = squad.count, S = min(1.24, W / 330, H / 220), night = pal.night
-        let gap = min(68 * S, (W - 74) / Double(max(1, n - 1)))
+    /// Cosa cresce tra l'erba in primo piano: papaveri, fiori di montagna, girasoli, felci.
+    private func bloom(_ g: inout Pen, _ sport: SceneSport, _ i: Double, _ x: Double, _ y: Double, _ h: Double, _ b: Double, _ pal: Palette) {
+        let luck = hash(i + 13), night = pal.night
+        func flower(_ color: RGB) { g.disc(x + b, y - h - 1, 3.4, mix(color, pal.ground, night * 0.7)) }
+        switch sport {
+        case .run: if luck > 0.84 { flower(RGB(255, 75, 43)) }
+        case .trail: if luck > 0.93 { flower(RGB(190, 150, 240)) }
+        case .hike:
+            let colors = [RGB(255, 255, 255), RGB(255, 211, 77), RGB(124, 108, 240)]
+            if luck > 0.68 { flower(colors[i < 0 ? 0 : Int(i) % 3]) }
+        case .mtb:
+            guard luck > 0.6 else { return }
+            let green = mix(pal.hill, pal.m3, 0.5)
+            for q in 1..<6 {
+                let e = Double(q) / 6, px = x + b * e * e, py = y - h * 1.1 * e, leaf = 6 * (1.1 - e)
+                g.trace([CGPoint(x: px - leaf, y: py - 3), CGPoint(x: px, y: py), CGPoint(x: px + leaf, y: py - 3)], 1.7, green)
+            }
+        case .ride:
+            guard luck > 0.8 else { return }
+            let petals = mix(rgb(0xffc531), pal.ground, night * 0.7), cy = y - h - 9
+            g.trace([CGPoint(x: x + b, y: y - h), CGPoint(x: x + b, y: cy)], 2.4, mix(pal.ground, pal.hill, 0.35))
+            for q in 0..<8 {
+                let a = Double(q) * 0.785
+                g.disc(x + b + cos(a) * 5, cy + sin(a) * 5, 2.7, petals)
+            }
+            g.disc(x + b, cy, 3.9, mix(rgb(0x5a3218), pal.ground, night * 0.6))
+        }
+    }
+
+    /// Rampe di terra da cui si salta in MTB.
+    private func drawRamps(_ g: inout Pen, _ W: Double, _ pal: Palette, _ top: (Double) -> Double) {
+        let dist = land.dist, long = Self.ramp, kick = Self.kick
+        var x0 = (dist / Self.lip).rounded(.down) * Self.lip - dist
+        while x0 < W + 10 {
+            var slope: [CGPoint] = []
+            for u in stride(from: 0, to: long, by: 6) {
+                let up: Double = kick * pow(u / long, 1.7)
+                slope.append(CGPoint(x: x0 + u, y: top(x0 + u) - up - 8))
+            }
+            slope.append(CGPoint(x: x0 + long, y: top(x0 + long) - kick - 8))
+            let start = CGPoint(x: x0, y: top(x0) + 12), end = CGPoint(x: x0 + long + 7, y: top(x0 + long) + 12)
+            g.poly([start] + slope + [end], mix(pal.road, pal.ground, 0.38))
+            g.trace(slope, 3, mix(pal.road, pal.sun, 0.3))
+            x0 += Self.lip
+        }
+    }
+
+    private func drawSquad(_ g: inout Pen, _ W: Double, _ H: Double, _ road: Double, _ dt: Double, _ pal: Palette, live: Bool) {
+        let sport = land.sport, world = sport.world, bike = sport.bike, dist = land.dist
+        let n = squad.count, S = min(1.24, W / 330, H / 220) * (bike ? 0.94 : 1), night = pal.night
+        let gap = min(world.gap * S, (W - (bike ? 118 : 74)) / Double(max(1, n - 1)))
         spots = Array(repeating: (0, 0, 0), count: n)
         // Prima chi sta dietro, poi chi sta davanti
         for i in Array(squad.indices.filter { $0 % 2 == 0 } + squad.indices.filter { $0 % 2 == 1 }).reversed() {
             let index = Double(i), look = squad[i].look, s = S * look.h * 0.98
             let goal = W / 2 - (index - Double(n - 1) / 2) * gap + sin(t * 0.5 + index * 1.7) * 5
-            let x = still ? goal : squad[i].x.map { $0 + (goal - $0) * (1 - exp(-dt * 2.6)) } ?? goal
-            squad[i].x = x
-            let y = road + (i % 2 == 1 ? -7 : 9), phase = t * 1.42 * (1 + Double(i % 3) * 0.013) + index * 0.37
-            let j = t - squad[i].jump, jump = j >= 0 && j < 0.62 ? sin(j / 0.62 * .pi) * 34 : 0
+            let x = still ? goal : squad[i].x.map { live ? $0 + (goal - $0) * (1 - exp(-dt * 2.6)) : $0 } ?? goal
+            if live { squad[i].x = x }
+            let y = road + rise(x) + (i % 2 == 1 ? -7 : 9) - ramp(x), phase = t * world.cad * (1 + Double(i % 3) * 0.013) + index * 0.37
+            if sport == .mtb, live {  // al bordo della rampa si decolla
+                let lip = ((x + dist - Self.ramp) / Self.lip).rounded(.down)
+                if let before = squad[i].lip, lip > before { squad[i].jump = t }
+                squad[i].lip = lip
+            }
+            let air = sport == .mtb ? 0.78 : 0.62, j = t - squad[i].jump, flying = j >= 0 && j < air
+            let arc = flying ? sin(j / air * .pi) : 0
+            let jump = arc * 34 + (flying && sport == .mtb ? Self.kick * (1 - j / air) : 0)
             spots[i] = (W / 2 + (x - W / 2) * zoom, road + (y - road) * zoom, s * zoom)
             g.begin(); g.ellipse(x + 2, y + 1.5, (25 - jump * 0.25) * s * 0.8, 3.4 * s)
             g.fill(pal.ground, 0.3 - jump * 0.004)
             g.save()
             g.translate(x, y)
             g.scale(s)
-            let lamp = runner(&g, look, phase, pal, jump: jump)
+            let lamp: CGPoint
+            if bike {
+                let b = 28 * s, ahead = ramp(x + b)
+                let ya = rise(x - b) - ramp(x - b), yb = rise(x + b) - (ahead > 0 ? ahead : ramp(x))
+                g.translate(0, -jump)
+                g.rotate(flying ? -0.24 + j / air * 0.38 : atan2(yb - ya, 2 * b))
+                lamp = drawRider(&g, look, flying && sport == .mtb ? 0.02 : phase, wheel: dist / (20 * s), pal, mtb: sport == .mtb, air: arc)
+            } else {
+                lamp = runner(&g, look, phase, pal, jump: jump, sport: sport)
+            }
             g.restore()
             if night > 0.5 {
                 let lx = x + lamp.x * s, ly = y + lamp.y * s, beam = RGB(255, 246, 205)
@@ -558,8 +849,13 @@ final class RunnerScene {
                 g.fill(.radialGradient(Self.gradient([(beam, night - 0.5, 0), (beam, 0, 1)]),
                                        center: CGPoint(x: lx, y: ly), startRadius: 2, endRadius: 150))
             }
+            guard live, !still else { continue }
+            if sport == .mtb, !flying, Double.random(in: 0..<1) < dt * 26 {
+                dust.append(Dust(x: x - 30 * s, y: y, vx: -90 - .random(in: 0..<90), vy: -22 - .random(in: 0..<46),
+                                 a: 0.5, r: 1.4 + .random(in: 0..<2.4)))
+            }
             let stride = Int(phase * 2)
-            if !still, squad[i].foot != stride {
+            if !bike, sport != .hike, squad[i].foot != stride {
                 squad[i].foot = stride
                 for _ in 0..<3 {
                     dust.append(Dust(x: x + 10, y: y, vx: -80 - .random(in: 0..<60), vy: -14 - .random(in: 0..<22),
@@ -574,6 +870,7 @@ final class RunnerScene {
 struct RunnerView: View {
     let scene: RunnerScene
     var hidden = false
+    var sport = SceneSport.run
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var pokes = 0
@@ -585,6 +882,7 @@ struct RunnerView: View {
         TimelineView(.animation(minimumInterval: Motion.frame, paused: paused)) { time in
             Canvas(opaque: true) { ctx, size in
                 scene.still = still
+                scene.setSport(sport)
                 scene.draw(ctx, size, at: time.date)
             }
         }

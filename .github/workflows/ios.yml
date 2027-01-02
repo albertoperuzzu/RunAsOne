@@ -12,6 +12,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Separate dal giro completo: bastano pochi minuti e non dipendono da Salute né dal server
+  scene:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scene dei cinque sport sul simulatore
+        run: |
+          set -o pipefail
+          PHONE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for k, v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")][-1])')
+          xcodebuild test -project ios/RunAsOne.xcodeproj -scheme RunAsOne -destination "id=$PHONE" -only-testing:UITests/SceneTests \
+            -derivedDataPath /tmp/build -collect-test-diagnostics never -resultBundlePath /tmp/scene.xcresult | grep -E "error:|Test Case|\*\*"
+      - if: always()
+        run: xcrun xcresulttool export attachments --path /tmp/scene.xcresult --output-path /tmp/scene
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: scene, path: /tmp/scene }
+
   prova:
     runs-on: macos-26
     timeout-minutes: 40

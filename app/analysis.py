@@ -50,6 +50,7 @@ def summarize(
         "id": activity.id,
         "name": activity.name,
         "category": category(activity.activity_type),
+        "activity_type": activity.activity_type,
         "date": activity.date.isoformat(),
         "distance_m": distance,
         "duration_s": duration,

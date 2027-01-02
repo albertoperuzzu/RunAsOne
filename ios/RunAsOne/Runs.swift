@@ -5,6 +5,8 @@ struct Run: Codable, Identifiable, Hashable {
     let id: Int
     let name: String
     let category: String
+    /// Come lo chiama la fonte, per esempio mountain_biking: la categoria non distingue la MTB dalla bici da strada.
+    let activityType: String?
     let date: String  // ora del posto dove si è corso, senza fuso
     let distanceM: Double
     let durationS: Double?

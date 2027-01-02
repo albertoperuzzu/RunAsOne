@@ -34,6 +34,8 @@ La repo è pubblica: niente dati personali, firma, Team, chiavi o password qui d
 | `TrendScreen`, `Analysis` | Analisi generale e i suoi conti (`TrendData`, `Fit`, `Stretch`, `HeartZone`) |
 | `LinkChart` | Nuvola di punti "cosa influenza cosa", usata da entrambe |
 | `RunnerScene`, `Route3D` | Versione Swift di `frontend/src/design/scene.ts` e `Route.tsx` |
+| `SceneSport`, `Scenery`, `Rider` | Scena per sport: colori e movimento, paesaggio e cime, bici e ciclista |
+| `SceneGallery` | Solo Debug: con `RUNASONE_SCENE=trail` apre la scena di uno sport senza accesso né server |
 
 I conti dell'analisi ricalcano `frontend/src/analysis/` e `app/insights.py`: se cambiano lì, vanno cambiati anche qui.
 
@@ -59,7 +61,7 @@ I conti dell'analisi ricalcano `frontend/src/analysis/` e `app/insights.py`: se 
 
 1. Conferma dall'iPhone vero: scatta ancora, e dove? Sul simulatore con 500 corse, aprendone una, lo scatto più lungo è sceso da 43 a 30 ms, ma restano 8 blocchi oltre i 16 ms.
 2. Guardare con dati veri il capitolo Salite (le corse finte sono quasi piatte) e il segnaposto della pagina Analisi, mai visti.
-3. Unire `main` e portare in `RunnerScene.swift` le scene per sport della PR 13: corsa, trail, bici, MTB, escursionismo (`scene.ts`, `lib/sport.ts`).
+3. Scene per sport della PR 13: portate nel branch `feature/ios-scene-per-sport`, con `main` già unito. Da misurare la fluidità su un iPhone vero. La MTB si distingue dalla bici da strada solo quando il server manda `activity_type` in `/analysis/activities` (stesso branch).
 4. Provare su iPhone e Apple Watch veri l'invio di una corsa nuova ad app chiusa.
 5. Togliere la bozza alla PR 12 e chiedere se unirla.
 6. Prima dell'App Store: eliminazione dell'account dall'app, che il server non prevede ancora.

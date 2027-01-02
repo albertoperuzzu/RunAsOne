@@ -177,7 +177,7 @@ struct TeamView: View {
             }
             if !done.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle("Già corse")
+                    SectionTitle("Già fatte")
                     ForEach(done) { event in
                         NavigationLink(value: Place.event(team: id, id: event.id)) { EventTicket(event: event, past: true) }.buttonStyle(Press())
                     }

@@ -35,14 +35,14 @@ struct EventView: View {
     private var gone: Bool { next.value != nil && past.value != nil && event == nil }
 
     var body: some View {
-        ScenePage(title: event?.name ?? "Uscita", light: event?.light ?? .mattina, ids: details.value?.members.map(\.id) ?? club.squad(team), height: 440) {
+        ScenePage(title: event?.name ?? "Uscita", light: event?.light ?? .mattina, ids: details.value?.members.map(\.id) ?? club.squad(team), sport: event?.scene ?? .run, height: 440) {
             await load()
         } head: {
             if let event {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Dates.name(event.start)), ore \(event.time)").font(.callout.weight(.semibold))
                     BigTitle(event.name, size: 66)
-                    Text([details.value?.name ?? event.teamName ?? "", over ? "già corsa" : ""].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline.weight(.medium))
+                    Text([details.value?.name ?? event.teamName ?? "", over ? "già fatta" : ""].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline.weight(.medium))
                 }
                 .shadow(color: .black.opacity(0.25), radius: 5).padding(.horizontal, 20)
             }
@@ -207,6 +207,12 @@ struct EventForm: View {
         _end = State(initialValue: event?.endPlace ?? "")
     }
 
+    /// Le uscite vecchie hanno un tipo scritto a mano: resta tra le scelte.
+    private var types: [String] {
+        let known = SceneSport.allCases.map(\.label)
+        guard let own = event?.eventType, !own.isEmpty, !known.contains(own) else { return known }
+        return known + [own]
+    }
     private var mates: [Member] { members.filter { $0.id != club.me?.id } }
     private var ready: Bool { team != 0 && ![name, place, text].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
 
@@ -240,8 +246,8 @@ struct EventForm: View {
     @ViewBuilder private var fields: some View {
         Section {
             ZStack(alignment: .topLeading) {
-                RunnerView(scene: scene)
-                Text(name.isEmpty ? "Dove si corre?" : name).font(.display(38)).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(.white)
+                RunnerView(scene: scene, sport: SceneSport(type: type))
+                Text(name.isEmpty ? "Dove si va?" : name).font(.display(38)).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.3), radius: 4).padding(14)
             }
             .frame(height: 170).listRowInsets(EdgeInsets())
@@ -268,7 +274,10 @@ struct EventForm: View {
                 }
             }
             TextField("Km", text: $km).keyboardType(.decimalPad)
-            TextField("Tipo, per esempio corsa o trail", text: $type)
+            Picker("Tipo", selection: $type) {
+                Text("Non indicato").tag("")
+                ForEach(types, id: \.self) { Text($0).tag($0) }
+            }
             TextField("Arrivo, se è diverso", text: $end)
             PhotoField(title: "Foto del posto", data: $photo, current: event?.eventImgUrl)
         }

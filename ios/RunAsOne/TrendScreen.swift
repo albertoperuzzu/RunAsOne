@@ -19,7 +19,7 @@ struct TrendScreen: View {
 
     var body: some View {
         let sports = Sport.available(engine.runs ?? []), sport = sport.flatMap { sports.contains($0) ? $0 : nil } ?? sports.first ?? .running
-        ScenePage(title: "Analisi", light: lightFor(Date()), ids: Array(club.squad().prefix(3)), chapters: chapters, reading: reading) {
+        ScenePage(title: "Analisi", light: lightFor(Date()), ids: Array(club.squad().prefix(3)), sport: engine.log?.runs.first?.scene ?? .run, chapters: chapters, reading: reading) {
             await engine.sync()
         } head: {
             BigTitle("Analisi").padding(.horizontal, 20)
